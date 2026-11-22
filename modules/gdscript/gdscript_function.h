@@ -35,6 +35,7 @@
 #include "core/object/ref_counted.h"
 #include "core/object/script_language.h"
 #include "core/string/string_name.h"
+#include "core/templates/a_hash_map.h"
 #include "core/templates/pair.h"
 #include "core/templates/self_list.h"
 #include "core/variant/variant.h"
@@ -452,6 +453,106 @@ private:
 		HashMap<String, NativeProfile> native_calls;
 		HashMap<String, NativeProfile> last_native_calls;
 	} profile;
+
+	// Inline cache of the named lookups of this function: calls on objects, and named property reads
+	// and writes. Per global name, a few inline entries ("ways") and, for call sites seeing more
+	// receiver scripts than the ways hold, an overflow table keyed by receiver script. Filled and read
+	// on the main thread only, so no locking is needed. An entry stays valid while the receiver has
+	// the same script (and, for native kinds, native class) and GDScript::name_cache_epoch has not
+	// moved; any compile, clear or free of a script moves it. Each entry holds what the uncached
+	// lookup would have found, or NONE when the access must take the uncached path, so results never
+	// differ from the uncached lookups.
+	enum NameCacheKind : uint8_t {
+		NAME_CACHE_NONE, // Uncacheable: the uncached path runs.
+		NAME_CACHE_CALL_SCRIPT, // Script function found through the inheritance chain.
+		NAME_CACHE_CALL_NATIVE, // No script function; native method of the object class.
+		NAME_CACHE_CALL_STATIC, // Static function of a script, called on the script itself.
+		NAME_CACHE_GET_MEMBER, // Script member variable with no getter.
+		NAME_CACHE_GET_GETTER, // Script member variable with a getter function.
+		NAME_CACHE_GET_NATIVE, // Native property read through its getter MethodBind.
+		NAME_CACHE_SET_MEMBER, // Script member variable with no setter.
+		NAME_CACHE_SET_NATIVE, // Native property written through its setter MethodBind.
+		NAME_CACHE_SELF_GET_NATIVE, // OPCODE_GET_MEMBER: native property of self.
+		NAME_CACHE_SELF_SET_NATIVE, // OPCODE_SET_MEMBER: native property of self.
+	};
+
+	// The access an entry answers. Part of the overflow key, since one name may be called, read and
+	// written in the same function.
+	enum NameCacheAccess : uint8_t {
+		NAME_CACHE_ACCESS_CALL,
+		NAME_CACHE_ACCESS_GET,
+		NAME_CACHE_ACCESS_SET,
+		NAME_CACHE_ACCESS_SELF_GET,
+		NAME_CACHE_ACCESS_SELF_SET,
+		NAME_CACHE_ACCESS_CALL_STATIC,
+	};
+
+	// Kinds whose entry also depends on the native class of the receiver. NONE entries may too.
+	static constexpr uint32_t NAME_CACHE_NATIVE_KINDS = (1u << NAME_CACHE_NONE) | (1u << NAME_CACHE_CALL_NATIVE) | (1u << NAME_CACHE_GET_NATIVE) |
+			(1u << NAME_CACHE_SET_NATIVE) | (1u << NAME_CACHE_SELF_GET_NATIVE) | (1u << NAME_CACHE_SELF_SET_NATIVE);
+	static constexpr int NAME_CACHE_WAYS = 4;
+
+	struct NameCache {
+		const void *script = nullptr; // GDScript of the receiver instance, null for the self kinds.
+		const void *native_type = nullptr; // GDType of the receiver.
+		uint32_t epoch = 0; // 0 marks an empty entry; the epoch starts at 1.
+		NameCacheKind kind = NAME_CACHE_NONE;
+		union {
+			GDScriptFunction *function;
+			MethodBind *method;
+			const void *member; // const GDScript::MemberInfo *.
+			int member_index;
+		};
+		NameCache() :
+				function(nullptr) {}
+	};
+
+	struct NameCacheSlot {
+		NameCache ways[NAME_CACHE_WAYS];
+		AHashMap<uint64_t, NameCache> *overflow = nullptr;
+		~NameCacheSlot() {
+			if (overflow) {
+				memdelete(overflow);
+			}
+		}
+	};
+
+	mutable NameCacheSlot *_name_cache = nullptr; // One slot per global name.
+
+public:
+	static inline bool name_cache_enabled = true;
+
+private:
+	_FORCE_INLINE_ NameCacheSlot *_name_cache_slot(int p_name_index) const {
+		if (unlikely(!_name_cache)) {
+			_name_cache = memnew_arr(NameCacheSlot, _global_names_count);
+		}
+		return &_name_cache[p_name_index];
+	}
+
+	// True when p_entry was filled for p_script at p_epoch with one of p_kinds (a mask of kind bits)
+	// or with NONE; native kinds and NONE must also match p_native_type.
+	static _FORCE_INLINE_ bool _name_cache_matches(const NameCache &p_entry, const void *p_script, uint32_t p_epoch, uint32_t p_kinds, const void *p_native_type) {
+		const uint32_t bit = 1u << p_entry.kind;
+		return p_entry.script == p_script && p_entry.epoch == p_epoch && ((p_kinds | 1u) & bit) && (!(bit & NAME_CACHE_NATIVE_KINDS) || p_entry.native_type == p_native_type);
+	}
+
+	static GDScriptFunction *_name_cache_find_function(GDScript *p_script, const StringName &p_name);
+	static bool _name_cache_script_claims(GDScript *p_script, const StringName &p_name, bool p_set);
+	static void _name_cache_resolve_call(GDScript *p_script, Object *p_object, const StringName &p_name, NameCache &r_fill);
+	static void _name_cache_resolve_call_static(GDScript *p_script, Object *p_object, const StringName &p_name, NameCache &r_fill);
+	static void _name_cache_resolve_get(GDScript *p_script, Object *p_object, const StringName &p_name, NameCache &r_fill);
+	static void _name_cache_resolve_set(GDScript *p_script, Object *p_object, const StringName &p_name, NameCache &r_fill);
+	static void _name_cache_resolve_self_get(GDScript *p_script, Object *p_object, const StringName &p_name, NameCache &r_fill);
+	static void _name_cache_resolve_self_set(GDScript *p_script, Object *p_object, const StringName &p_name, NameCache &r_fill);
+	const NameCache *_name_cache_entry(int p_name_index, NameCacheAccess p_access, uint32_t p_kinds,
+			void (*p_resolve)(GDScript *, Object *, const StringName &, NameCache &), GDScript *p_script, Object *p_object) const;
+
+	bool _cached_call(int p_name_index, Variant *p_base, const Variant **p_args, int p_argcount, Variant &r_ret, Callable::CallError &r_err) const;
+	bool _cached_get_named(int p_name_index, const Variant *p_src, Variant *r_dst) const;
+	bool _cached_set_named(int p_name_index, Variant *p_dst, const Variant *p_value, bool &r_valid) const;
+	bool _cached_get_self_native(int p_name_index, Object *p_owner, Variant *r_dst) const;
+	bool _cached_set_self_native(int p_name_index, Object *p_owner, const Variant *p_value, bool &r_valid) const;
 
 	String _get_call_error(const String &p_where, const Variant **p_argptrs, int p_argcount, const Variant &p_ret, const Callable::CallError &p_err) const;
 	String _get_callable_call_error(const String &p_where, const Callable &p_callable, const Variant **p_argptrs, int p_argcount, const Variant &p_ret, const Callable::CallError &p_err) const;
