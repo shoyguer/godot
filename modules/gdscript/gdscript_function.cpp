@@ -235,6 +235,11 @@ GDScriptFunction::GDScriptFunction() {
 
 GDScriptFunction::~GDScriptFunction() {
 	get_script()->member_functions.erase(name);
+	// Name caches anywhere may point at this function.
+	GDScript::invalidate_name_caches();
+	if (_name_cache) {
+		memdelete_arr(_name_cache);
+	}
 
 	for (int i = 0; i < lambdas.size(); i++) {
 		memdelete(lambdas[i]);

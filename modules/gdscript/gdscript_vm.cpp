@@ -34,7 +34,199 @@
 
 #include "core/object/class_db.h"
 #include "core/os/os.h"
+#include "core/os/thread.h"
 #include "core/profiling/profiling.h"
+#include "scene/scene_string_names.h"
+
+/* Name caches (see GDScriptFunction::NameCache).
+ *
+ * Each cached path does what the uncached path (Variant::callp() -> Object::callp() ->
+ * GDScriptInstance::callp(), Variant::get_named() -> Object::get() -> GDScriptInstance::get() ->
+ * ClassDB::get_property(), and the setters) would do, with the lookups done once per receiver
+ * script instead of once per access. A lookup the cache cannot replay exactly is left uncached.
+ */
+
+// GDScript instance running on p_object, or null for objects with no script, with a script of
+// another language, or with a placeholder instance.
+static _FORCE_INLINE_ GDScriptInstance *_name_cache_instance(Object *p_object) {
+	ScriptInstance *script_instance = p_object->get_script_instance();
+	if (!script_instance || script_instance->get_language() != GDScriptLanguage::get_singleton() || script_instance->is_placeholder()) {
+		return nullptr;
+	}
+	return static_cast<GDScriptInstance *>(script_instance);
+}
+
+// First function named p_name up the inheritance chain, as GDScriptInstance::callp() finds it.
+GDScriptFunction *GDScriptFunction::_name_cache_find_function(GDScript *p_script, const StringName &p_name) {
+	for (GDScript *sptr = p_script; sptr; sptr = sptr->base.ptr()) {
+		if (likely(sptr->valid)) {
+			HashMap<StringName, GDScriptFunction *>::Iterator E = sptr->member_functions.find(p_name);
+			if (E) {
+				return E->value;
+			}
+		}
+	}
+	return nullptr;
+}
+
+// What a call of p_name on p_object (running p_script, or null for an object with no script)
+// resolves to, in r_fill. NONE when the call must take the uncached path.
+void GDScriptFunction::_name_cache_resolve_call(GDScript *p_script, Object *p_object, const StringName &p_name, NameCache &r_fill) {
+	r_fill.kind = NAME_CACHE_NONE;
+	r_fill.native_type = &p_object->get_gdtype();
+	// Object::callp() frees on "free", and GDScriptInstance::callp() runs the implicit ready first.
+	if (p_name == CoreStringName(free_) || p_name == SceneStringName(_ready)) {
+		return;
+	}
+	GDScriptFunction *function = p_script ? _name_cache_find_function(p_script, p_name) : nullptr;
+	if (function) {
+		r_fill.kind = NAME_CACHE_CALL_SCRIPT;
+		r_fill.function = function;
+		return;
+	}
+	MethodBind *method = ClassDB::get_method(p_object->get_class_name(), p_name);
+	if (method) {
+		r_fill.kind = NAME_CACHE_CALL_NATIVE;
+		r_fill.method = method;
+	}
+}
+
+// What a call of p_name on the script p_script itself (p_object) resolves to, in r_fill:
+// GDScript::callp() finds the first function of that name up the chain and calls it with no
+// instance, if it is static.
+void GDScriptFunction::_name_cache_resolve_call_static(GDScript *p_script, Object *p_object, const StringName &p_name, NameCache &r_fill) {
+	r_fill.kind = NAME_CACHE_NONE;
+	r_fill.native_type = &p_object->get_gdtype();
+	GDScriptFunction *function = _name_cache_find_function(p_script, p_name);
+	if (function && function->is_static()) {
+		r_fill.kind = NAME_CACHE_CALL_STATIC;
+		r_fill.function = function;
+	}
+}
+
+// Entry for the p_access of global name p_name_index on p_object (running p_script, or null for the
+// self accesses): from the inline ways, else from the overflow table, else resolved and kept. Null
+// when the access takes the uncached path. The returned entry may move on the next fill, so callers
+// read what they need before calling into scripts.
+const GDScriptFunction::NameCache *GDScriptFunction::_name_cache_entry(int p_name_index, NameCacheAccess p_access, uint32_t p_kinds,
+		void (*p_resolve)(GDScript *, Object *, const StringName &, NameCache &), GDScript *p_script, Object *p_object) const {
+	const uint32_t epoch = GDScript::name_cache_epoch.get();
+	const void *native_type = &p_object->get_gdtype();
+	NameCacheSlot *slot = _name_cache_slot(p_name_index);
+	for (const NameCache &way : slot->ways) {
+		if (_name_cache_matches(way, p_script, epoch, p_kinds, native_type)) {
+			return way.kind == NAME_CACHE_NONE ? nullptr : &way;
+		}
+	}
+
+	// User space addresses fit in 61 bits, so the shift keeps keys unique.
+	const uint64_t key = ((uint64_t)(uintptr_t)p_script << 3) | p_access;
+	if (slot->overflow) {
+		const NameCache *entry = slot->overflow->getptr(key);
+		if (entry && _name_cache_matches(*entry, p_script, epoch, p_kinds, native_type)) {
+			return entry->kind == NAME_CACHE_NONE ? nullptr : entry;
+		}
+	}
+
+	NameCache fill;
+	p_resolve(p_script, p_object, _global_names_ptr[p_name_index], fill);
+	fill.script = p_script;
+	fill.epoch = epoch;
+
+	// The ways take the first receivers seen; the rest go to the overflow table, so a megamorphic
+	// call site never evicts its ways in turn.
+	const NameCache *stored = nullptr;
+	for (NameCache &way : slot->ways) {
+		if (way.epoch != epoch) {
+			way = fill;
+			stored = &way;
+			break;
+		}
+	}
+	if (!stored) {
+		if (!slot->overflow) {
+			slot->overflow = memnew((AHashMap<uint64_t, NameCache>));
+		}
+		NameCache &entry = (*slot->overflow)[key];
+		entry = fill;
+		stored = &entry;
+	}
+	return stored->kind == NAME_CACHE_NONE ? nullptr : stored;
+}
+
+bool GDScriptFunction::_cached_call(int p_name_index, Variant *p_base, const Variant **p_args, int p_argcount, Variant &r_ret, Callable::CallError &r_err) const {
+	if (p_base->get_type() != Variant::OBJECT || !name_cache_enabled || !Thread::is_main_thread()) {
+		return false;
+	}
+	// Variant::callp() uses the object pointer as is.
+	Object *obj = *VariantInternal::get_object(p_base);
+	if (unlikely(!obj)) {
+		return false;
+	}
+#ifdef DEBUG_ENABLED
+	const ObjectID id = VariantInternal::get_object_id(p_base);
+	if (EngineDebugger::is_active() && !id.is_ref_counted() && ObjectDB::get_instance(id) == nullptr) {
+		return false;
+	}
+#endif
+	// Three receivers: an object running a GDScript, a GDScript itself (static calls, through
+	// GDScript::callp()), and an object with no script at all.
+	GDScriptInstance *instance = nullptr;
+	GDScript *script = nullptr;
+	const NameCache *cache = nullptr;
+	if (obj->get_script_instance()) {
+		instance = _name_cache_instance(obj);
+		if (!instance) {
+			return false;
+		}
+		script = instance->script.ptr();
+		cache = _name_cache_entry(p_name_index, NAME_CACHE_ACCESS_CALL, (1u << NAME_CACHE_CALL_SCRIPT) | (1u << NAME_CACHE_CALL_NATIVE),
+				&_name_cache_resolve_call, script, obj);
+	} else if (GDScript *as_script = Object::cast_to<GDScript>(obj)) {
+		cache = _name_cache_entry(p_name_index, NAME_CACHE_ACCESS_CALL_STATIC, 1u << NAME_CACHE_CALL_STATIC,
+				&_name_cache_resolve_call_static, as_script, obj);
+		if (!cache) {
+			return false;
+		}
+		// GDScript::callp() overrides Object::callp(): no free check, no lock, the error as given.
+		GDScriptFunction *function = cache->function;
+		r_ret = function->call(nullptr, p_args, p_argcount, r_err);
+		return true;
+	} else {
+		cache = _name_cache_entry(p_name_index, NAME_CACHE_ACCESS_CALL, 1u << NAME_CACHE_CALL_NATIVE, &_name_cache_resolve_call, nullptr, obj);
+	}
+	if (!cache) {
+		return false;
+	}
+
+	// As in Object::callp().
+	r_err.error = Callable::CallError::CALL_OK;
+#ifdef DEBUG_ENABLED
+	_ObjectDebugLock debug_lock(obj);
+#endif
+	if (cache->kind == NAME_CACHE_CALL_SCRIPT) {
+		GDScriptFunction *function = cache->function;
+		Variant ret = function->call(instance, p_args, p_argcount, r_err);
+		if (unlikely(r_err.error == Callable::CallError::CALL_ERROR_INVALID_METHOD)) {
+			// Object::callp() goes on to the native methods then.
+			MethodBind *method = ClassDB::get_method(obj->get_class_name(), _global_names_ptr[p_name_index]);
+			if (method) {
+				ret = method->call(obj, p_args, p_argcount, r_err);
+			} else {
+				r_err.error = Callable::CallError::CALL_ERROR_INVALID_METHOD;
+			}
+		}
+		r_ret = ret;
+	} else {
+		// With a script, the script lookup of Object::callp() leaves this error before the native call.
+		MethodBind *method = cache->method;
+		if (instance) {
+			r_err.error = Callable::CallError::CALL_ERROR_INVALID_METHOD;
+		}
+		r_ret = method->call(obj, p_args, p_argcount, r_err);
+	}
+	return true;
+}
 
 #ifdef DEBUG_ENABLED
 
@@ -1937,7 +2129,9 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
 				Callable::CallError err;
 				if (call_ret) {
 					GET_INSTRUCTION_ARG(ret, argc + 1);
-					base->callp(*methodname, (const Variant **)argptrs, argc, temp_ret, err);
+					if (!_cached_call(methodname_idx, base, (const Variant **)argptrs, argc, temp_ret, err)) {
+						base->callp(*methodname, (const Variant **)argptrs, argc, temp_ret, err);
+					}
 					*ret = temp_ret;
 #ifdef DEBUG_ENABLED
 					if (ret->get_type() == Variant::NIL) {
@@ -1967,7 +2161,9 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
 					}
 #endif
 				} else {
-					base->callp(*methodname, (const Variant **)argptrs, argc, temp_ret, err);
+					if (!_cached_call(methodname_idx, base, (const Variant **)argptrs, argc, temp_ret, err)) {
+						base->callp(*methodname, (const Variant **)argptrs, argc, temp_ret, err);
+					}
 				}
 #ifdef DEBUG_ENABLED
 
