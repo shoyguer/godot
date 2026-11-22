@@ -56,6 +56,15 @@ public:
 
 class GDScript : public Script {
 	GDCLASS(GDScript, Script);
+
+public:
+	// Moves whenever the functions, members, base or validity of any script may change, and when a
+	// script or a function is freed. Entries of GDScriptFunction::NameCache hold the value they were
+	// filled at, so any of these events drops them all. Starts at 1 so empty entries never match.
+	static inline SafeNumeric<uint32_t> name_cache_epoch{ 1 };
+	static void invalidate_name_caches() { name_cache_epoch.increment(); }
+
+private:
 	bool tool = false;
 	bool valid = false;
 	bool reloading = false;

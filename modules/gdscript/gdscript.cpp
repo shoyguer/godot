@@ -590,6 +590,7 @@ bool GDScript::_update_exports(bool *r_err, bool p_recursive_call, PlaceHolderSc
 				}
 				valid = false; // to show error in the editor
 				base_cache->valid = false;
+				invalidate_name_caches();
 				base_cache->inheriters_cache.clear(); // to prevent future stackoverflows
 				base_cache.unref();
 				base.unref();
@@ -809,6 +810,7 @@ Error GDScript::reload(bool p_keep_state) {
 #endif
 
 	valid = false;
+	invalidate_name_caches();
 	GDScriptParser parser;
 	Error err;
 	if (!binary_tokens.is_empty()) {
@@ -1445,6 +1447,7 @@ void GDScript::clear() {
 	}
 	clearing = true;
 	ERR_FAIL_NULL_MSG(GDScriptLanguage::singleton, vformat("GDScript bug (please report): GDScript '%s' was not cleared before language shutdown.", fully_qualified_name));
+	invalidate_name_caches();
 
 	{
 		// GDScriptLambdaSelfCallable doesn't keep the script alive, so it could outlive it.
@@ -1515,6 +1518,7 @@ void GDScript::clear() {
 
 		script_list.remove_from_list();
 	}
+	invalidate_name_caches();
 }
 
 void GDScript::cancel_pending_functions(bool warn) {
@@ -1535,6 +1539,8 @@ void GDScript::cancel_pending_functions(bool warn) {
 GDScript::~GDScript() {
 	ERR_FAIL_COND_MSG(destructing, "GDScript bug (please report): Double free on GDScript.");
 	destructing = true;
+	// A later script may reuse this address; drop the name caches keyed on it.
+	invalidate_name_caches();
 
 	if (is_print_verbose_enabled()) {
 		MutexLock lock(func_ptrs_to_update_mutex);
