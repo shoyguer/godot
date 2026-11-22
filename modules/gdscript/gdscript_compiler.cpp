@@ -2696,6 +2696,7 @@ Error GDScriptCompiler::_prepare_compilation(GDScript *p_script, const GDScriptP
 	parsing_classes.insert(p_script);
 
 	p_script->clearing = true;
+	GDScript::invalidate_name_caches();
 
 	p_script->cancel_pending_functions(true);
 
@@ -3095,6 +3096,7 @@ Error GDScriptCompiler::_compile_class(GDScript *p_script, const GDScriptParser:
 	p_script->_static_default_init();
 
 	p_script->valid = true;
+	GDScript::invalidate_name_caches();
 	return OK;
 }
 

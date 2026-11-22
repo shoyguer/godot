@@ -590,6 +590,7 @@ bool GDScript::_update_exports(bool *r_err, bool p_recursive_call, PlaceHolderSc
 				}
 				valid = false; // to show error in the editor
 				base_cache->valid = false;
+				invalidate_name_caches();
 				base_cache->inheriters_cache.clear(); // to prevent future stackoverflows
 				base_cache.unref();
 				base.unref();
@@ -809,6 +810,7 @@ Error GDScript::reload(bool p_keep_state) {
 #endif
 
 	valid = false;
+	invalidate_name_caches();
 	GDScriptParser parser;
 	Error err;
 	if (!binary_tokens.is_empty()) {
@@ -1430,6 +1432,7 @@ void GDScript::clear() {
 		return;
 	}
 	clearing = true;
+	invalidate_name_caches();
 
 	RBSet<GDScriptFunction *> functions_to_clear;
 
@@ -1482,6 +1485,7 @@ void GDScript::clear() {
 		memdelete(E);
 	}
 	functions_to_clear.clear();
+	invalidate_name_caches();
 }
 
 void GDScript::cancel_pending_functions(bool warn) {
@@ -1510,6 +1514,8 @@ GDScript::~GDScript() {
 		return;
 	}
 	destructing = true;
+	// A later script may reuse this address; drop the name caches keyed on it.
+	invalidate_name_caches();
 
 	if (is_print_verbose_enabled()) {
 		MutexLock lock(func_ptrs_to_update_mutex);
