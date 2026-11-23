@@ -237,6 +237,28 @@ void GDScriptFunction::_name_cache_resolve_set(GDScript *p_script, Object *p_obj
 	}
 }
 
+// What OPCODE_GET_MEMBER of p_name on p_object (self) resolves to, in r_fill.
+void GDScriptFunction::_name_cache_resolve_self_get(GDScript *p_script, Object *p_object, const StringName &p_name, NameCache &r_fill) {
+	r_fill.kind = NAME_CACHE_NONE;
+	r_fill.native_type = &p_object->get_gdtype();
+	MethodBind *getter = _name_cache_native_getter(p_object->get_class_name(), p_name);
+	if (getter) {
+		r_fill.kind = NAME_CACHE_SELF_GET_NATIVE;
+		r_fill.method = getter;
+	}
+}
+
+// What OPCODE_SET_MEMBER of p_name on p_object (self) resolves to, in r_fill.
+void GDScriptFunction::_name_cache_resolve_self_set(GDScript *p_script, Object *p_object, const StringName &p_name, NameCache &r_fill) {
+	r_fill.kind = NAME_CACHE_NONE;
+	r_fill.native_type = &p_object->get_gdtype();
+	MethodBind *setter = _name_cache_native_setter(p_object->get_class_name(), p_name);
+	if (setter) {
+		r_fill.kind = NAME_CACHE_SELF_SET_NATIVE;
+		r_fill.method = setter;
+	}
+}
+
 // Entry for the p_access of global name p_name_index on p_object (running p_script, or null for the
 // self accesses): from the inline ways, else from the overflow table, else resolved and kept. Null
 // when the access takes the uncached path. The returned entry may move on the next fill, so callers
@@ -451,6 +473,40 @@ bool GDScriptFunction::_cached_set_named(int p_name_index, Variant *p_dst, const
 	}
 	return true;
 #endif // TOOLS_ENABLED
+}
+
+bool GDScriptFunction::_cached_get_self_native(int p_name_index, Object *p_owner, Variant *r_dst) const {
+	if (!name_cache_enabled || !Thread::is_main_thread()) {
+		return false;
+	}
+	const NameCache *cache = _name_cache_entry(p_name_index, NAME_CACHE_ACCESS_SELF_GET, 1u << NAME_CACHE_SELF_GET_NATIVE,
+			&_name_cache_resolve_self_get, nullptr, p_owner);
+	if (!cache) {
+		return false;
+	}
+	// As ClassDB::get_property() does.
+	MethodBind *getter = cache->method;
+	Callable::CallError ce;
+	*r_dst = getter->call(p_owner, nullptr, 0, ce);
+	return true;
+}
+
+bool GDScriptFunction::_cached_set_self_native(int p_name_index, Object *p_owner, const Variant *p_value, bool &r_valid) const {
+	if (!name_cache_enabled || !Thread::is_main_thread()) {
+		return false;
+	}
+	const NameCache *cache = _name_cache_entry(p_name_index, NAME_CACHE_ACCESS_SELF_SET, 1u << NAME_CACHE_SELF_SET_NATIVE,
+			&_name_cache_resolve_self_set, nullptr, p_owner);
+	if (!cache) {
+		return false;
+	}
+	// As ClassDB::set_property() does.
+	MethodBind *setter = cache->method;
+	Callable::CallError ce;
+	const Variant *args[1] = { p_value };
+	setter->call(p_owner, args, 1, ce);
+	r_valid = ce.error == Callable::CallError::CALL_OK;
+	return true;
 }
 
 #ifdef DEBUG_ENABLED
@@ -1698,9 +1754,11 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
 
 				bool valid;
 #ifndef DEBUG_ENABLED
-				ClassDB::set_property(p_instance->owner, *index, *src, &valid);
+				if (!_cached_set_self_native(indexname, p_instance->owner, src, valid)) {
+					ClassDB::set_property(p_instance->owner, *index, *src, &valid);
+				}
 #else
-				bool ok = ClassDB::set_property(p_instance->owner, *index, *src, &valid);
+				bool ok = _cached_set_self_native(indexname, p_instance->owner, src, valid) || ClassDB::set_property(p_instance->owner, *index, *src, &valid);
 				if (!ok) {
 					err_text = "Internal error setting property: " + String(*index);
 					OPCODE_BREAK;
@@ -1720,9 +1778,11 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
 				GD_ERR_BREAK(indexname < 0 || indexname >= _global_names_count);
 				const StringName *index = &_global_names_ptr[indexname];
 #ifndef DEBUG_ENABLED
-				ClassDB::get_property(p_instance->owner, *index, *dst);
+				if (!_cached_get_self_native(indexname, p_instance->owner, dst)) {
+					ClassDB::get_property(p_instance->owner, *index, *dst);
+				}
 #else
-				bool ok = ClassDB::get_property(p_instance->owner, *index, *dst);
+				bool ok = _cached_get_self_native(indexname, p_instance->owner, dst) || ClassDB::get_property(p_instance->owner, *index, *dst);
 				if (!ok) {
 					err_text = "Internal error getting property: " + String(*index);
 					OPCODE_BREAK;
