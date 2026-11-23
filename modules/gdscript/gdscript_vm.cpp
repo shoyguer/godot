@@ -57,6 +57,50 @@ static _FORCE_INLINE_ GDScriptInstance *_name_cache_instance(Object *p_object) {
 	return static_cast<GDScriptInstance *>(script_instance);
 }
 
+// Getter MethodBind ClassDB::get_property() calls for p_property of p_class, or null when that
+// lookup ends anywhere else: no such property, a constant, method or signal of that name first,
+// an indexed property, a property with no getter, or a getter with no MethodBind. Extension
+// classes are left out, since Object::get() asks the extension before ClassDB.
+static MethodBind *_name_cache_native_getter(const StringName &p_class, const StringName &p_property) {
+	ClassDB::ClassInfo *check = ClassDB::classes.getptr(p_class);
+	if (!check || check->gdextension) {
+		return nullptr;
+	}
+	while (check) {
+		const ClassDB::PropertySetGet *psg = check->property_setget.getptr(p_property);
+		if (psg) {
+			if (!psg->getter || psg->index >= 0) {
+				return nullptr;
+			}
+			return psg->_getptr;
+		}
+		if (check->gdtype->get_integer_constant_map(true).has(p_property) || check->method_map.has(p_property) || check->gdtype->get_signal_map(true).has(p_property)) {
+			return nullptr;
+		}
+		check = check->inherits_ptr;
+	}
+	return nullptr;
+}
+
+// Setter MethodBind ClassDB::set_property() calls for p_property of p_class, or null (see above).
+static MethodBind *_name_cache_native_setter(const StringName &p_class, const StringName &p_property) {
+	ClassDB::ClassInfo *check = ClassDB::classes.getptr(p_class);
+	if (!check || check->gdextension) {
+		return nullptr;
+	}
+	while (check) {
+		const ClassDB::PropertySetGet *psg = check->property_setget.getptr(p_property);
+		if (psg) {
+			if (!psg->setter || psg->index >= 0) {
+				return nullptr;
+			}
+			return psg->_setptr;
+		}
+		check = check->inherits_ptr;
+	}
+	return nullptr;
+}
+
 // First function named p_name up the inheritance chain, as GDScriptInstance::callp() finds it.
 GDScriptFunction *GDScriptFunction::_name_cache_find_function(GDScript *p_script, const StringName &p_name) {
 	for (GDScript *sptr = p_script; sptr; sptr = sptr->base.ptr()) {
@@ -68,6 +112,31 @@ GDScriptFunction *GDScriptFunction::_name_cache_find_function(GDScript *p_script
 		}
 	}
 	return nullptr;
+}
+
+// True when GDScriptInstance::get() (or set(), with p_set) would answer for p_name through
+// something other than member_indices, so a native property of that name is never reached by
+// the uncached path in the same way.
+bool GDScriptFunction::_name_cache_script_claims(GDScript *p_script, const StringName &p_name, bool p_set) {
+	const StringName &magic = p_set ? GDScriptLanguage::get_singleton()->strings._set : GDScriptLanguage::get_singleton()->strings._get;
+	for (GDScript *sptr = p_script; sptr; sptr = sptr->base.ptr()) {
+		if (sptr->static_variables_indices.has(p_name)) {
+			return true;
+		}
+		if (likely(sptr->valid) && sptr->member_functions.has(magic)) {
+			return true;
+		}
+		if (p_set) {
+			continue;
+		}
+		if (sptr->constants.has(p_name) || sptr->_signals.has(p_name) || sptr->subclasses.has(p_name)) {
+			return true;
+		}
+		if (likely(sptr->valid) && sptr->member_functions.has(p_name)) {
+			return true;
+		}
+	}
+	return false;
 }
 
 // What a call of p_name on p_object (running p_script, or null for an object with no script)
@@ -102,6 +171,69 @@ void GDScriptFunction::_name_cache_resolve_call_static(GDScript *p_script, Objec
 	if (function && function->is_static()) {
 		r_fill.kind = NAME_CACHE_CALL_STATIC;
 		r_fill.function = function;
+	}
+}
+
+// What a named read of p_name on p_object (running p_script, or null for an object with no
+// script) resolves to, in r_fill.
+void GDScriptFunction::_name_cache_resolve_get(GDScript *p_script, Object *p_object, const StringName &p_name, NameCache &r_fill) {
+	r_fill.kind = NAME_CACHE_NONE;
+	r_fill.native_type = &p_object->get_gdtype();
+	HashMap<StringName, GDScript::MemberInfo>::ConstIterator E;
+	if (p_script) {
+		E = p_script->member_indices.find(p_name);
+	}
+	if (E) {
+		if (E->value.getter == StringName()) {
+			r_fill.kind = NAME_CACHE_GET_MEMBER;
+			r_fill.member_index = E->value.index;
+			return;
+		}
+		// An invalid script reads the member itself; rare, so left uncached.
+		if (!p_script->valid || E->value.getter == SceneStringName(_ready)) {
+			return;
+		}
+		GDScriptFunction *getter = _name_cache_find_function(p_script, E->value.getter);
+		if (getter) {
+			r_fill.kind = NAME_CACHE_GET_GETTER;
+			r_fill.function = getter;
+		}
+		return;
+	}
+	if (p_script && _name_cache_script_claims(p_script, p_name, false)) {
+		return;
+	}
+	MethodBind *getter = _name_cache_native_getter(p_object->get_class_name(), p_name);
+	if (getter) {
+		r_fill.kind = NAME_CACHE_GET_NATIVE;
+		r_fill.method = getter;
+	}
+}
+
+// What a named write of p_name on p_object (running p_script, or null for an object with no
+// script) resolves to, in r_fill.
+void GDScriptFunction::_name_cache_resolve_set(GDScript *p_script, Object *p_object, const StringName &p_name, NameCache &r_fill) {
+	r_fill.kind = NAME_CACHE_NONE;
+	r_fill.native_type = &p_object->get_gdtype();
+	HashMap<StringName, GDScript::MemberInfo>::ConstIterator E;
+	if (p_script) {
+		E = p_script->member_indices.find(p_name);
+	}
+	if (E) {
+		// Setters, and members of invalid scripts with a setter, stay on the uncached path.
+		if (E->value.setter == StringName()) {
+			r_fill.kind = NAME_CACHE_SET_MEMBER;
+			r_fill.member = &E->value;
+		}
+		return;
+	}
+	if (p_script && _name_cache_script_claims(p_script, p_name, true)) {
+		return;
+	}
+	MethodBind *setter = _name_cache_native_setter(p_object->get_class_name(), p_name);
+	if (setter) {
+		r_fill.kind = NAME_CACHE_SET_NATIVE;
+		r_fill.method = setter;
 	}
 }
 
@@ -227,6 +359,98 @@ bool GDScriptFunction::_cached_call(int p_name_index, Variant *p_base, const Var
 		r_ret = method->call(obj, p_args, p_argcount, r_err);
 	}
 	return true;
+}
+
+bool GDScriptFunction::_cached_get_named(int p_name_index, const Variant *p_src, Variant *r_dst) const {
+	if (p_src->get_type() != Variant::OBJECT || !name_cache_enabled || !Thread::is_main_thread()) {
+		return false;
+	}
+	// Variant::get_named() validates the object.
+	Object *obj = p_src->get_validated_object();
+	if (!obj) {
+		return false;
+	}
+	GDScriptInstance *instance = nullptr;
+	GDScript *script = nullptr;
+	if (obj->get_script_instance()) {
+		instance = _name_cache_instance(obj);
+		if (!instance) {
+			return false;
+		}
+		script = instance->script.ptr();
+	}
+	const NameCache *cache = _name_cache_entry(p_name_index, NAME_CACHE_ACCESS_GET, (1u << NAME_CACHE_GET_MEMBER) | (1u << NAME_CACHE_GET_GETTER) | (1u << NAME_CACHE_GET_NATIVE),
+			&_name_cache_resolve_get, script, obj);
+	if (!cache) {
+		return false;
+	}
+
+	switch (cache->kind) {
+		case NAME_CACHE_GET_MEMBER: {
+			*r_dst = instance->members[cache->member_index];
+		} break;
+		case NAME_CACHE_GET_GETTER: {
+			// As GDScriptInstance::get() does through callp().
+			GDScriptFunction *getter = cache->function;
+			Callable::CallError err;
+			const Variant ret = getter->call(instance, nullptr, 0, err);
+			*r_dst = (err.error == Callable::CallError::CALL_OK) ? ret : Variant();
+		} break;
+		default: {
+			// As ClassDB::get_property() does.
+			MethodBind *getter = cache->method;
+			Callable::CallError ce;
+			*r_dst = getter->call(obj, nullptr, 0, ce);
+		} break;
+	}
+	return true;
+}
+
+bool GDScriptFunction::_cached_set_named(int p_name_index, Variant *p_dst, const Variant *p_value, bool &r_valid) const {
+#ifdef TOOLS_ENABLED
+	// Object::set() marks the object as edited in editor builds; leave that path alone.
+	return false;
+#else
+	if (p_dst->get_type() != Variant::OBJECT || !name_cache_enabled || !Thread::is_main_thread()) {
+		return false;
+	}
+	Object *obj = p_dst->get_validated_object();
+	if (!obj) {
+		return false;
+	}
+	GDScriptInstance *instance = nullptr;
+	GDScript *script = nullptr;
+	if (obj->get_script_instance()) {
+		instance = _name_cache_instance(obj);
+		if (!instance) {
+			return false;
+		}
+		script = instance->script.ptr();
+	}
+	const NameCache *cache = _name_cache_entry(p_name_index, NAME_CACHE_ACCESS_SET, (1u << NAME_CACHE_SET_MEMBER) | (1u << NAME_CACHE_SET_NATIVE),
+			&_name_cache_resolve_set, script, obj);
+	if (!cache) {
+		return false;
+	}
+
+	if (cache->kind == NAME_CACHE_SET_MEMBER) {
+		const GDScript::MemberInfo *member = static_cast<const GDScript::MemberInfo *>(cache->member);
+		// A value needing conversion goes through GDScriptInstance::set().
+		if (!member->data_type.is_type(*p_value)) {
+			return false;
+		}
+		instance->members.write[member->index] = *p_value;
+		r_valid = true;
+	} else {
+		// As ClassDB::set_property() does.
+		MethodBind *setter = cache->method;
+		Callable::CallError ce;
+		const Variant *args[1] = { p_value };
+		setter->call(obj, args, 1, ce);
+		r_valid = ce.error == Callable::CallError::CALL_OK;
+	}
+	return true;
+#endif // TOOLS_ENABLED
 }
 
 #ifdef DEBUG_ENABLED
@@ -1376,7 +1600,9 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
 				const StringName *index = &_global_names_ptr[indexname];
 
 				bool valid;
-				dst->set_named(*index, *value, valid);
+				if (!_cached_set_named(indexname, dst, value, valid)) {
+					dst->set_named(*index, *value, valid);
+				}
 
 #ifdef DEBUG_ENABLED
 				if (!valid) {
@@ -1427,21 +1653,23 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
 				GD_ERR_BREAK(indexname < 0 || indexname >= _global_names_count);
 				const StringName *index = &_global_names_ptr[indexname];
 
-				bool valid;
+				if (!_cached_get_named(indexname, src, dst)) {
+					bool valid;
 #ifdef DEBUG_ENABLED
-				//allow better error message in cases where src and dst are the same stack position
-				Variant ret = src->get_named(*index, valid);
+					//allow better error message in cases where src and dst are the same stack position
+					Variant ret = src->get_named(*index, valid);
 
 #else
-				*dst = src->get_named(*index, valid);
+					*dst = src->get_named(*index, valid);
 #endif
 #ifdef DEBUG_ENABLED
-				if (!valid) {
-					err_text = "Invalid access to property or key '" + index->string() + "' on a base object of type '" + _get_var_type(src) + "'.";
-					OPCODE_BREAK;
-				}
-				*dst = ret;
+					if (!valid) {
+						err_text = "Invalid access to property or key '" + index->string() + "' on a base object of type '" + _get_var_type(src) + "'.";
+						OPCODE_BREAK;
+					}
+					*dst = ret;
 #endif
+				}
 				ip += 4;
 			}
 			DISPATCH_OPCODE;
