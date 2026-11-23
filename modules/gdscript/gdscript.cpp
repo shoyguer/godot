@@ -54,6 +54,7 @@
 #include "core/config/project_settings.h"
 #include "core/core_constants.h"
 #include "core/io/file_access.h"
+#include "core/os/os.h"
 #include "scene/resources/packed_scene.h"
 #include "scene/scene_string_names.h"
 
@@ -2151,6 +2152,9 @@ void GDScriptLanguage::remove_named_global_constant(const StringName &p_name) {
 }
 
 void GDScriptLanguage::init() {
+	// GODOT_GDSCRIPT_NAME_CACHE=0 turns the name caches of the VM off, for comparisons.
+	GDScriptFunction::name_cache_enabled = OS::get_singleton()->get_environment("GODOT_GDSCRIPT_NAME_CACHE") != "0";
+
 	//populate global constants
 	int gcc = CoreConstants::get_global_constant_count();
 	for (int i = 0; i < gcc; i++) {
