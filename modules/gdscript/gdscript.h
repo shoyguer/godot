@@ -89,6 +89,7 @@ private:
 	};
 
 	friend class GDScriptInstance;
+	friend class GDScriptDataType;
 	friend class GDScriptFunction;
 	friend class GDScriptAnalyzer;
 	friend class GDScriptCompiler;
@@ -355,6 +356,7 @@ public:
 
 class GDScriptInstance : public ScriptInstance {
 	friend class GDScript;
+	friend class GDScriptDataType;
 	friend class GDScriptFunction;
 	friend class GDScriptLambdaCallable;
 	friend class GDScriptLambdaSelfCallable;
