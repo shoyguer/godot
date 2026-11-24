@@ -10,13 +10,16 @@
 param(
 	[string]$Tag = "eng0",
 	[int]$Runs = 3,
-	[switch]$Force
+	[switch]$Force,
+	[string]$OwnExe = "$env:LOCALAPPDATA\hero_shooter_bench\export_own\hsbench.exe",
+	[string]$OffExe = "$env:LOCALAPPDATA\hero_shooter_bench\export\hsbench.exe",
+	[string]$OffLabel = "off",
+	[string]$OwnLabel = "own"
 )
 
 $bench = "C:\Github\hero_shooter\tools\perf_bench"
-$offExe = "$env:LOCALAPPDATA\hero_shooter_bench\export\hsbench.exe"
-$ownExe = "$env:LOCALAPPDATA\hero_shooter_bench\export_own\hsbench.exe"
-foreach ($exe in @($offExe, $ownExe)) { if (-not (Test-Path $exe)) { Write-Output "missing export: $exe"; exit 1 } }
+$offExe = $OffExe
+foreach ($exe in @($offExe, $OwnExe)) { if (-not (Test-Path $exe)) { Write-Output "missing export: $exe"; exit 1 } }
 $results = (& python -c "import sys; sys.path.insert(0, r'$bench'); import common; print(common.RESULTS)").Trim()
 New-Item -ItemType Directory -Force $results | Out-Null
 $log = Join-Path $results "batch_$Tag.log"
@@ -47,11 +50,11 @@ function Run($label, $exe, $affinity) {
 	Log $line
 }
 for ($i = 1; $i -le $Runs; $i++) {
-	Run "${Tag}_off_p_$i" $offExe "0xFF"
-	Run "${Tag}_own_p_$i" $ownExe "0xFF"
-	Run "${Tag}_off_e_$i" $offExe "0xF00"
-	Run "${Tag}_own_e_$i" $ownExe "0xF00"
+	Run "${Tag}_${OffLabel}_p_$i" $offExe "0xFF"
+	Run "${Tag}_${OwnLabel}_p_$i" $OwnExe "0xFF"
+	Run "${Tag}_${OffLabel}_e_$i" $offExe "0xF00"
+	Run "${Tag}_${OwnLabel}_e_$i" $OwnExe "0xF00"
 }
 Log "BATCH $Tag DONE"
-& python (Join-Path $bench "compare.py") "${Tag}_off_p" "${Tag}_own_p"
-& python (Join-Path $bench "compare.py") "${Tag}_off_e" "${Tag}_own_e"
+& python (Join-Path $bench "compare.py") "${Tag}_${OffLabel}_p" "${Tag}_${OwnLabel}_p"
+& python (Join-Path $bench "compare.py") "${Tag}_${OffLabel}_e" "${Tag}_${OwnLabel}_e"
