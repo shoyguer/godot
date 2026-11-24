@@ -114,7 +114,19 @@ bool GDScriptDataType::is_type(const Variant &p_variant, bool p_allow_implicit_c
 				return !was_freed;
 			}
 
-			Script *base = obj && obj->get_script_instance() ? obj->get_script_instance()->get_script() : nullptr;
+			ScriptInstance *script_instance = obj->get_script_instance();
+			// A GDScript instance walks the same chain as get_script() and get_base_script() below,
+			// with no reference counting.
+			if (script_instance && script_instance->get_language() == GDScriptLanguage::get_singleton() && !script_instance->is_placeholder()) {
+				for (const GDScript *gdscript = static_cast<GDScriptInstance *>(script_instance)->script.ptr(); gdscript; gdscript = gdscript->base.ptr()) {
+					if (gdscript == script_type) {
+						return true;
+					}
+				}
+				return false;
+			}
+
+			Script *base = script_instance ? script_instance->get_script() : nullptr;
 			bool valid = false;
 			while (base != nullptr) {
 				if (base == script_type) {
