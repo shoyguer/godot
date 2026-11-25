@@ -30,6 +30,7 @@
 
 #include "register_types.h"
 
+#include "hero_motion_core.h"
 #include "hero_step_mount.h"
 
 #include "core/object/class_db.h"
@@ -39,6 +40,7 @@ void initialize_hero_core_module(ModuleInitializationLevel p_level) {
 		return;
 	}
 
+	GDREGISTER_CLASS(HeroMotionCore);
 	GDREGISTER_CLASS(HeroStepMount);
 }
 
