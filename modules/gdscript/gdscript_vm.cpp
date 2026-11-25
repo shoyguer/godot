@@ -3234,7 +3234,8 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
 
 				GET_VARIANT_PTR(test, 0);
 
-				bool result = test->booleanize();
+				// Variant::booleanize() of a bool is the bool itself.
+				bool result = test->get_type() == Variant::BOOL ? *VariantInternal::get_bool(test) : test->booleanize();
 
 				if (result) {
 					int to = _code_ptr[ip + 2];
@@ -3251,7 +3252,8 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
 
 				GET_VARIANT_PTR(test, 0);
 
-				bool result = test->booleanize();
+				// Variant::booleanize() of a bool is the bool itself.
+				bool result = test->get_type() == Variant::BOOL ? *VariantInternal::get_bool(test) : test->booleanize();
 
 				if (!result) {
 					int to = _code_ptr[ip + 2];
