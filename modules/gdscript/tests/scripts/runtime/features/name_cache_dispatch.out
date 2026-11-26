@@ -1,0 +1,54 @@
+GDTEST_OK
+~~ WARNING at line 14: (UNUSED_SIGNAL) The signal "pinged" is declared but never explicitly used in the class.
+~~ WARNING at line 59: (UNUSED_PARAMETER) The parameter "value" is never used in the function "_set()". If this is intended, prefix it with an underscore: "_value".
+~~ WARNING at line 77: (UNSAFE_METHOD_ACCESS) The method "who()" is not present on the inferred type "Variant" (but may be present on a subtype).
+~~ WARNING at line 137: (UNSAFE_METHOD_ACCESS) The method "get_name()" is not present on the inferred type "Variant" (but may be present on a subtype).
+~~ WARNING at line 144: (UNSAFE_METHOD_ACCESS) The method "get_class()" is not present on the inferred type "Variant" (but may be present on a subtype).
+~~ WARNING at line 160: (UNSAFE_METHOD_ACCESS) The method "kind_of()" is not present on the inferred type "Variant" (but may be present on a subtype).
+~~ WARNING at line 160: (UNSAFE_METHOD_ACCESS) The method "make()" is not present on the inferred type "Variant" (but may be present on a subtype).
+~~ WARNING at line 162: (STATIC_CALLED_ON_INSTANCE) The function "kind_of()" is a static function but was called from an instance. Instead, it should be directly called from the type: "Derived.kind_of()".
+~~ WARNING at line 167: (UNSAFE_METHOD_ACCESS) The method "get_class()" is not present on the inferred type "Variant" (but may be present on a subtype).
+~~ WARNING at line 167: (UNSAFE_METHOD_ACCESS) The method "has_method()" is not present on the inferred type "Variant" (but may be present on a subtype).
+~~ WARNING at line 169: (UNSAFE_METHOD_ACCESS) The method "get_class()" is not present on the inferred type "Variant" (but may be present on a subtype).
+~~ WARNING at line 173: (UNSAFE_METHOD_ACCESS) The method "free()" is not present on the inferred type "Variant" (but may be present on a subtype).
+~~ WARNING at line 178: (UNSAFE_METHOD_ACCESS) The method "free()" is not present on the inferred type "Variant" (but may be present on a subtype).
+Base Derived Other Base Other Derived Base Derived Other Base Other Derived Base Derived Other Base Other Derived
+1 1 other_plain 1 other_plain 1
+30
+107
+30
+107
+30
+107
+only_base
+extra
+4 true
+base
+true
+static
+true
+dynamic_1
+dynamic_2
+dynamic_3
+103
+First
+Second
+Second
+5
+6
+Second Node
+Plain Node
+Second Node
+Base
+Other
+echo
+base_kind base_static_x derived_kind base_static_x base_kind base_static_x derived_kind base_static_x
+derived_kind
+Node true
+N_Node
+Node3D true
+N_Node3D
+RefCounted true
+Node true
+N_Node
+(2.0, 4.0, 6.0)
