@@ -77,6 +77,11 @@ ObjectID GDScriptLambdaCallable::get_object() const {
 }
 
 StringName GDScriptLambdaCallable::get_method() const {
+	// The function is gone once its script is cleared, such as at exit while a deferred call of
+	// the lambda still waits in the call queue, which then asks for the name to report the error.
+	if (function == nullptr) {
+		return StringName();
+	}
 	return function->get_name();
 }
 
@@ -201,6 +206,11 @@ ObjectID GDScriptLambdaSelfCallable::get_object() const {
 }
 
 StringName GDScriptLambdaSelfCallable::get_method() const {
+	// The function is gone once its script is cleared, such as at exit while a deferred call of
+	// the lambda still waits in the call queue, which then asks for the name to report the error.
+	if (function == nullptr) {
+		return StringName();
+	}
 	return function->get_name();
 }
 
