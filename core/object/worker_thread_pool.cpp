@@ -849,6 +849,26 @@ void WorkerThreadPool::exit_languages_threads() {
 		control_cond_var.wait(lock);
 	}
 
+	// Every queued task has run by now, but tasks nobody waited for still hold their callables, often
+	// script lambdas with captures. Release them while the scripting languages are still up: finish()
+	// frees the tasks after ScriptServer::finish_languages(), and destroying a script instance then
+	// crashes. No task runs again, so only the time of the release changes. Released outside the lock,
+	// since the destructors may run script code.
+	{
+		LocalVector<Callable> callables;
+		for (KeyValue<TaskID, Task *> &E : tasks) {
+			if (!E.value->callable.is_null()) {
+				callables.push_back(E.value->callable);
+				E.value->callable = Callable();
+			}
+		}
+		if (!callables.is_empty()) {
+			lock.temp_unlock();
+			callables.clear();
+			lock.temp_relock();
+		}
+	}
+
 	// Wait until all threads have detached from scripting languages.
 	_switch_runlevel(RUNLEVEL_EXIT_LANGUAGES);
 	while (runlevel_data.exit_languages.num_exited_threads != threads.size()) {
