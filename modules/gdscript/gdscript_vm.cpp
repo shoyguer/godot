@@ -100,6 +100,17 @@ static MethodBind *_name_cache_native_setter(const StringName &p_class, const St
 	return nullptr;
 }
 
+// True when the class of p_object overrides Object::callp(), so a call on it with no script runs
+// that override instead of the method lookup the cache replays: scripts and native class references
+// (GDScriptNativeClass), and on Android the Java bridge classes.
+static bool _name_cache_overrides_callp(Object *p_object) {
+#ifdef ANDROID_ENABLED
+	return true;
+#else
+	return Object::cast_to<Script>(p_object) != nullptr || Object::cast_to<GDScriptNativeClass>(p_object) != nullptr;
+#endif
+}
+
 // First function named p_name up the inheritance chain, as GDScriptInstance::callp() finds it.
 GDScriptFunction *GDScriptFunction::_name_cache_find_function(GDScript *p_script, const StringName &p_name) {
 	for (GDScript *sptr = p_script; sptr; sptr = sptr->base.ptr()) {
@@ -145,6 +156,10 @@ void GDScriptFunction::_name_cache_resolve_call(GDScript *p_script, Object *p_ob
 	r_fill.native_type = &p_object->get_gdtype();
 	// Object::callp() frees on "free", and GDScriptInstance::callp() runs the implicit ready first.
 	if (p_name == CoreStringName(free_) || p_name == SceneStringName(_ready)) {
+		return;
+	}
+	// The cached call replays Object::callp(); a class overriding it keeps the uncached path.
+	if (_name_cache_overrides_callp(p_object)) {
 		return;
 	}
 	GDScriptFunction *function = p_script ? _name_cache_find_function(p_script, p_name) : nullptr;
