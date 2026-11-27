@@ -115,6 +115,13 @@ void RendererSceneOcclusionCull::HZBuffer::resize(const Size2i &p_size) {
 	}
 }
 
+void RendererSceneOcclusionCull::HZBuffer::set_update_camera(const Transform3D &p_transform, const Projection &p_projection, bool p_orthogonal) {
+	update_camera_transform = p_transform;
+	update_camera_projection = p_projection;
+	update_camera_orthogonal = p_orthogonal;
+	update_camera_set = true;
+}
+
 void RendererSceneOcclusionCull::HZBuffer::update_mips() {
 	// Keep this up to date as a local to be used for occlusion timers.
 	occlusion_frame = Engine::get_singleton()->get_frames_drawn();
