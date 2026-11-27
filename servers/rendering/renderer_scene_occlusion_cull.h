@@ -31,6 +31,7 @@
 #pragma once
 
 #include "core/io/image.h"
+#include "core/math/aabb.h"
 #include "core/math/projection.h"
 #include "core/math/transform_3d.h"
 #include "core/templates/local_vector.h"
@@ -211,6 +212,13 @@ public:
 		bool update_camera_set = false;
 		uint64_t get_occlusion_frame() const { return occlusion_frame; }
 		void set_update_camera(const Transform3D &p_transform, const Projection &p_projection, bool p_orthogonal);
+		// True when the whole of p_aabb was inside the view of the last update, past the near plane,
+		// and the occluders hid all of it. Same test as the culling, with the camera of that update.
+		bool is_aabb_hidden_at_update(const AABB &p_aabb) const;
+		// Nearest occluder distance from the update camera under the screen rectangle of p_aabb
+		// (clamped to the view), or FLT_MAX when no occluder lies under it. Returns false when the
+		// rectangle covers more than p_max_samples buffer pixels.
+		bool get_nearest_occluder_at_update(const AABB &p_aabb, float &r_nearest, int p_max_samples = 4096) const;
 
 		virtual ~HZBuffer() {}
 	};
