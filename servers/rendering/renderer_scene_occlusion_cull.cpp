@@ -122,6 +122,102 @@ void RendererSceneOcclusionCull::HZBuffer::set_update_camera(const Transform3D &
 	update_camera_set = true;
 }
 
+// Screen rectangle (0..1) of p_aabb seen from the update camera. False when a corner lies behind the
+// near plane or outside the view, so part of the box was never tested.
+static bool _hz_rect_in_view(const AABB &p_aabb, const Transform3D &p_inv_cam, const Projection &p_projection, Vector2 &r_min, Vector2 &r_max) {
+	const real_t z_near = p_projection.get_z_near();
+	r_min = Vector2(FLT_MAX, FLT_MAX);
+	r_max = Vector2(-FLT_MAX, -FLT_MAX);
+	for (int i = 0; i < 8; i++) {
+		const Vector3 view = p_inv_cam.xform(p_aabb.get_endpoint(i));
+		if (-view.z < z_near) {
+			return false;
+		}
+
+		const Vector3 projected = p_projection.xform(view);
+		const Vector2 normalized(projected.x * 0.5f + 0.5f, projected.y * 0.5f + 0.5f);
+		if (normalized.x < 0.0f || normalized.y < 0.0f || normalized.x > 1.0f || normalized.y > 1.0f) {
+			return false;
+		}
+
+		r_min = r_min.min(normalized);
+		r_max = r_max.max(normalized);
+	}
+
+	return true;
+}
+
+bool RendererSceneOcclusionCull::HZBuffer::is_aabb_hidden_at_update(const AABB &p_aabb) const {
+	if (is_empty() || !update_camera_set) {
+		return false;
+	}
+
+	const Transform3D inv_cam = update_camera_transform.affine_inverse();
+	Vector2 rect_min;
+	Vector2 rect_max;
+	if (!_hz_rect_in_view(p_aabb, inv_cam, update_camera_projection, rect_min, rect_max)) {
+		return false;
+	}
+
+	const Vector3 end = p_aabb.get_end();
+	const real_t bounds[6] = { p_aabb.position.x, p_aabb.position.y, p_aabb.position.z, end.x, end.y, end.z };
+	return _is_occluded(bounds, update_camera_transform.origin, inv_cam, update_camera_projection, update_camera_projection.get_z_near(), update_camera_orthogonal);
+}
+
+bool RendererSceneOcclusionCull::HZBuffer::get_nearest_occluder_at_update(const AABB &p_aabb, float &r_nearest, int p_max_samples) const {
+	r_nearest = FLT_MAX;
+	if (is_empty() || !update_camera_set) {
+		return false;
+	}
+
+	const Transform3D inv_cam = update_camera_transform.affine_inverse();
+	const real_t z_near = update_camera_projection.get_z_near();
+	Vector2 rect_min(FLT_MAX, FLT_MAX);
+	Vector2 rect_max(-FLT_MAX, -FLT_MAX);
+	for (int i = 0; i < 8; i++) {
+		const Vector3 view = inv_cam.xform(p_aabb.get_endpoint(i));
+		if (-view.z < z_near) {
+			// Part of the box sits behind the camera: take the whole view.
+			rect_min = Vector2(0.0f, 0.0f);
+			rect_max = Vector2(1.0f, 1.0f);
+			break;
+		}
+
+		const Vector3 projected = update_camera_projection.xform(view);
+		const Vector2 normalized(projected.x * 0.5f + 0.5f, projected.y * 0.5f + 0.5f);
+		rect_min = rect_min.min(normalized);
+		rect_max = rect_max.max(normalized);
+	}
+
+	rect_min = rect_min.maxf(0.0f);
+	rect_max = rect_max.minf(1.0f);
+	if (rect_min.x > rect_max.x || rect_min.y > rect_max.y) {
+		return true;
+	}
+
+	// Level 0 of the buffer holds the distance of the first occluder along each camera ray.
+	const int w = sizes[0].x;
+	const int h = sizes[0].y;
+	const int minx = CLAMP(int(rect_min.x * w) - 1, 0, w - 1);
+	const int maxx = CLAMP(int(rect_max.x * w) + 1, 0, w - 1);
+	const int miny = CLAMP(int(rect_min.y * h) - 1, 0, h - 1);
+	const int maxy = CLAMP(int(rect_max.y * h) + 1, 0, h - 1);
+	if ((maxx - minx + 1) * (maxy - miny + 1) > p_max_samples) {
+		return false;
+	}
+
+	float nearest = FLT_MAX;
+	for (int y = miny; y <= maxy; y++) {
+		const float *row = &mips[0][y * w];
+		for (int x = minx; x <= maxx; x++) {
+			nearest = MIN(nearest, row[x]);
+		}
+	}
+
+	r_nearest = nearest;
+	return true;
+}
+
 void RendererSceneOcclusionCull::HZBuffer::update_mips() {
 	// Keep this up to date as a local to be used for occlusion timers.
 	occlusion_frame = Engine::get_singleton()->get_frames_drawn();
