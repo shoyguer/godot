@@ -1,0 +1,38 @@
+# Runs the hero_core equivalence checks in the bench copy at Idle priority and prints each verdict line.
+#
+# Usage: powershell -File hero_tools\run_checks.ps1 [-Checks walk_check,trail_check] [-Exe path] [-TimeoutSec N]
+
+param(
+	[string[]]$Checks = @("step_mount_check", "walk_check", "aim_check", "legs_check", "lod_check",
+		"smoother_check", "trail_check", "swoosh_check"),
+	[string]$Exe = "C:\Github\godot\bin\godot.windows.editor.x86_64.llvm.console.exe",
+	[string]$Copy = "$env:LOCALAPPDATA\hero_shooter_bench\copy",
+	[string]$OutDir = "$env:LOCALAPPDATA\hero_shooter_bench\checks",
+	[int]$TimeoutSec = 900
+)
+
+[System.Diagnostics.Process]::GetCurrentProcess().PriorityClass = 'Idle'
+$Checks = $Checks | ForEach-Object { $_ -split "," } | Where-Object { $_ }
+New-Item -ItemType Directory -Force $OutDir | Out-Null
+
+foreach ($check in $Checks) {
+	$scene = if ($check -eq "occluder_check") { "res://tools/map_check/occluder_check.tscn" } else { "res://tools/hero_core_check/$check.tscn" }
+	$args = @("--headless")
+	if ($check -ne "occluder_check") { $args += @("--fixed-fps", "60") }
+	$args += @("--path", $Copy, $scene, "--", "--test-run")
+	$log = Join-Path $OutDir "$check.log"
+	$start = Get-Date
+	$p = Start-Process -FilePath $Exe -ArgumentList $args -NoNewWindow -PassThru -RedirectStandardOutput $log -RedirectStandardError "$log.err"
+	try { $p.PriorityClass = 'Idle' } catch {}
+	if (-not $p.WaitForExit($TimeoutSec * 1000)) {
+		Stop-Process -Id $p.Id -Force
+		"{0}: TIMEOUT after {1}s" -f $check, $TimeoutSec
+		continue
+	}
+	$tag = ($check -replace "_check", "").ToUpper()
+	$lines = Select-String -Path $log -Pattern "^[A-Z_]*CHECK" | ForEach-Object { $_.Line }
+	"{0}: exit {1}, {2:N0}s" -f $check, $p.ExitCode, ((Get-Date) - $start).TotalSeconds
+	$lines | Select-Object -Last 8 | ForEach-Object { "    $_" }
+	$errors = Select-String -Path $log, "$log.err" -Pattern "SCRIPT ERROR|ERROR:" | Select-Object -First 4
+	$errors | ForEach-Object { "    ! " + $_.Line }
+}
