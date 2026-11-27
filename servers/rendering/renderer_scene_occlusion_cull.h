@@ -32,6 +32,7 @@
 
 #include "core/io/image.h"
 #include "core/math/projection.h"
+#include "core/math/transform_3d.h"
 #include "core/templates/local_vector.h"
 #include "servers/rendering/rendering_server_enums.h"
 
@@ -201,6 +202,15 @@ public:
 
 		RID get_debug_texture();
 		const Size2i &get_occlusion_buffer_size() const { return occlusion_buffer_size; }
+
+		// Camera of the last update and the frame it was drawn, kept so the main thread can ask
+		// about the last drawn frame between draws (Hero Shooter build, modules/hero_core).
+		Transform3D update_camera_transform;
+		Projection update_camera_projection;
+		bool update_camera_orthogonal = false;
+		bool update_camera_set = false;
+		uint64_t get_occlusion_frame() const { return occlusion_frame; }
+		void set_update_camera(const Transform3D &p_transform, const Projection &p_projection, bool p_orthogonal);
 
 		virtual ~HZBuffer() {}
 	};
