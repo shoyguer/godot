@@ -36,6 +36,7 @@
 #include "hero_motion_core.h"
 #include "hero_step_mount.h"
 #include "hero_tick_smoother.h"
+#include "hero_trail.h"
 
 #include "core/object/class_db.h"
 
@@ -50,6 +51,7 @@ void initialize_hero_core_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(HeroMotionCore);
 	GDREGISTER_CLASS(HeroStepMount);
 	GDREGISTER_CLASS(HeroTickSmoother);
+	GDREGISTER_CLASS(HeroTrailCore);
 }
 
 void uninitialize_hero_core_module(ModuleInitializationLevel p_level) {
