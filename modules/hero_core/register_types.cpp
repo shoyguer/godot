@@ -30,6 +30,7 @@
 
 #include "register_types.h"
 
+#include "hero_anim_lod.h"
 #include "hero_bot_aim.h"
 #include "hero_bot_legs.h"
 #include "hero_motion_core.h"
@@ -42,6 +43,7 @@ void initialize_hero_core_module(ModuleInitializationLevel p_level) {
 		return;
 	}
 
+	GDREGISTER_CLASS(HeroAnimLodCore);
 	GDREGISTER_CLASS(HeroBotAim);
 	GDREGISTER_CLASS(HeroBotLegs);
 	GDREGISTER_CLASS(HeroMotionCore);
