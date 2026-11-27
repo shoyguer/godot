@@ -1687,7 +1687,36 @@ Vector3 HeroBotLegs::_separate(const Vector3 &p_direction) const {
 
 #pragma endregion
 
+Dictionary HeroBotLegs::debug_state() const {
+	Dictionary state;
+	state["path_index"] = path_index;
+	state["path_size"] = (int)path.size();
+	state["safe_ok"] = safe_ok;
+	state["safe_left"] = safe_left;
+	state["safe_move"] = safe_move;
+	state["strafe_side"] = strafe_side;
+	state["strafe_left"] = strafe_left;
+	state["strafe_paused"] = strafe_paused;
+	state["stuck_time"] = stuck_time;
+	state["wiggle_left"] = wiggle_left;
+	state["wiggle"] = wiggle;
+	state["escape_left"] = escape_left;
+	state["progress_best"] = progress_best;
+	state["progress_time"] = progress_time;
+	state["path_left"] = path_left;
+	state["path_age"] = path_age;
+	state["jump_rest"] = jump_rest;
+	state["give_ups"] = give_ups;
+	state["crouch_left"] = crouch_left;
+	state["path_goal"] = path_goal;
+	state["dbg_in"] = dbg_in;
+	state["dbg_back"] = dbg_back;
+	state["dbg_keep"] = dbg_keep;
+	return state;
+}
+
 void HeroBotLegs::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("debug_state"), &HeroBotLegs::debug_state);
 	ClassDB::bind_method(D_METHOD("setup", "pilot", "classes"), &HeroBotLegs::setup);
 	ClassDB::bind_method(D_METHOD("tick", "delta"), &HeroBotLegs::tick);
 	ClassDB::bind_method(D_METHOD("go_to", "point", "delta", "arrive"), &HeroBotLegs::go_to);
