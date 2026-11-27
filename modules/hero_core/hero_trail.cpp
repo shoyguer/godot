@@ -539,6 +539,34 @@ bool HeroTrailCore::process(double p_delta) {
 	return false;
 }
 
+void HeroTrailCore::build_bands(const Ref<ImmediateMesh> &p_mesh, const Array &p_rows, const PackedFloat64Array &p_times, const PackedFloat32Array &p_along, double p_life, double p_now, const Color &p_color, const Ref<Material> &p_material) {
+	ERR_FAIL_COND(p_mesh.is_null());
+	const int count = p_times.size();
+	const bool has_along = p_along.size() >= count;
+	for (int band = 0; band + 1 < p_rows.size(); band++) {
+		const PackedVector3Array near = p_rows[band];
+		const PackedVector3Array far = p_rows[band + 1];
+		ERR_FAIL_COND(near.size() < count || far.size() < count);
+		const real_t near_v = (real_t)band;
+		const real_t far_v = (real_t)((double)band + 1.0);
+		p_mesh->surface_begin(Mesh::PRIMITIVE_TRIANGLE_STRIP, p_material);
+		// Every vertex wears the same color, and the mesh keeps the color set last, so one set before the
+		// first vertex fills the same colors.
+		p_mesh->surface_set_color(p_color);
+		for (int k = count - 1; k >= 0; k--) {
+			const double age = VU::clampf((p_now - p_times[k]) / p_life, 0.0, 1.0);
+			if (has_along) {
+				p_mesh->surface_set_uv2(Vector2(p_along[k], 0.0));
+			}
+			p_mesh->surface_set_uv(Vector2((real_t)age, near_v));
+			p_mesh->surface_add_vertex(near[k]);
+			p_mesh->surface_set_uv(Vector2((real_t)age, far_v));
+			p_mesh->surface_add_vertex(far[k]);
+		}
+		p_mesh->surface_end();
+	}
+}
+
 int HeroTrailCore::get_sample_count() const {
 	int count = 0;
 	for (const HeroTrailStroke &stroke : strokes) {
@@ -566,6 +594,7 @@ void HeroTrailCore::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("cut"), &HeroTrailCore::cut);
 	ClassDB::bind_method(D_METHOD("clear"), &HeroTrailCore::clear);
 	ClassDB::bind_method(D_METHOD("process", "delta"), &HeroTrailCore::process);
+	ClassDB::bind_method(D_METHOD("build_bands", "mesh", "rows", "times", "along", "life", "now", "color", "material"), &HeroTrailCore::build_bands);
 	ClassDB::bind_method(D_METHOD("get_sample_count"), &HeroTrailCore::get_sample_count);
 	ClassDB::bind_method(D_METHOD("get_mesh"), &HeroTrailCore::get_mesh);
 	ClassDB::bind_method(D_METHOD("set_clock_override_usec", "usec"), &HeroTrailCore::set_clock_override_usec);
