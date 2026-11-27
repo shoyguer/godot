@@ -31,6 +31,8 @@
 #include "hero_trail.h"
 
 #include "hero_trail_ribbon.h"
+#include "hero_trail_spin_strands.h"
+#include "hero_trail_swoosh.h"
 
 #include "core/config/engine.h"
 #include "core/object/class_db.h"
@@ -132,6 +134,10 @@ void HeroTrailCore::configure(const Dictionary &p_settings) {
 		HeroTrailShape *made = nullptr;
 		if (kind == "ribbon") {
 			made = memnew(HeroTrailRibbon);
+		} else if (kind == "swoosh") {
+			made = memnew(HeroTrailSwoosh);
+		} else if (kind == "spin_strands") {
+			made = memnew(HeroTrailSpinStrands);
 		}
 		ERR_FAIL_NULL_MSG(made, vformat("HeroTrailCore has no shape named \"%s\".", kind));
 		if (shape) {
