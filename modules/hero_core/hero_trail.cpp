@@ -598,6 +598,7 @@ void HeroTrailCore::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("clear"), &HeroTrailCore::clear);
 	ClassDB::bind_method(D_METHOD("process", "delta"), &HeroTrailCore::process);
 	ClassDB::bind_method(D_METHOD("build_bands", "mesh", "rows", "times", "along", "life", "now", "color", "material"), &HeroTrailCore::build_bands);
+	ClassDB::bind_method(D_METHOD("build_flat_strip", "mesh", "points", "ages", "marks", "life", "width", "nose", "crown", "end_width", "width_gain"), &HeroTrailCore::build_flat_strip);
 	ClassDB::bind_method(D_METHOD("build_strands", "points", "ages", "eye", "spread_bias"), &HeroTrailCore::build_strands);
 	ClassDB::bind_method(D_METHOD("get_sample_count"), &HeroTrailCore::get_sample_count);
 	ClassDB::bind_method(D_METHOD("get_mesh"), &HeroTrailCore::get_mesh);
