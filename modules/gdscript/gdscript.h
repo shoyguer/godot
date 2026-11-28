@@ -388,6 +388,11 @@ public:
 	virtual Variant callp(const StringName &p_method, const Variant **p_args, int p_argcount, Callable::CallError &r_error) override;
 
 	Variant debug_get_member_by_index(int p_idx) const { return members[p_idx]; }
+	// Direct reads of the member storage, for native code that reads a script's plain variables each tick
+	// (Hero Shooter build, modules/hero_core). Members with a getter must go through get().
+	const Variant &member_by_index(int p_idx) const { return members[p_idx]; }
+	int member_count() const { return members.size(); }
+	GDScript *get_gdscript() const { return script.ptr(); }
 
 	virtual void notification(int p_notification, bool p_reversed = false) override;
 	virtual String to_string(bool *r_valid) override;
