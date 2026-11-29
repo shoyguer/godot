@@ -191,6 +191,168 @@ double HeroBodyCore::_time_scale(CharacterBody3D *p_character, int p_part) {
 	return p_part < scales.size() ? (double)scales[p_part] : 1.0;
 }
 
+// KinematicCollision3D.get_normal() and get_collider() of a slide collision: its first contact.
+static Vector3 _hit_normal(const PhysicsServer3D::MotionResult &p_hit) {
+	return p_hit.collision_count > 0 ? p_hit.collisions[0].normal : Vector3();
+}
+
+static Object *_hit_collider(const PhysicsServer3D::MotionResult &p_hit) {
+	if (p_hit.collision_count <= 0 || !p_hit.collisions[0].collider_id.is_valid()) {
+		return nullptr;
+	}
+	return ObjectDB::get_instance(p_hit.collisions[0].collider_id);
+}
+
+// `object as Character`: the object runs the Character script or one that extends it.
+bool HeroBodyCore::_is_character(const Object *p_object) const {
+	if (!p_object || character_script.is_null()) {
+		return false;
+	}
+	const Ref<Script> script = p_object->get_script();
+	return script.is_valid() && script->inherits_script(character_script);
+}
+
+double HeroBodyCore::_move_speed(CharacterBody3D *p_character) {
+	double speed = _upright_move_speed(p_character);
+	const int stance = f_move_stance.read(p_character);
+	// is_low(): crouched or sliding.
+	if (stance == stance_crouch || stance == stance_slide) {
+		speed *= crouch_speed_scale;
+	}
+	if (stance == stance_slow) {
+		speed *= slow_walk_speed_scale;
+	}
+	return speed;
+}
+
+double HeroBodyCore::move_speed() {
+	CharacterBody3D *character = _character();
+	ERR_FAIL_NULL_V(character, 5.0);
+	return _move_speed(character);
+}
+
+Object *HeroBodyCore::_character_underfoot(CharacterBody3D *p_character) {
+	if (!p_character->is_on_floor()) {
+		return nullptr;
+	}
+
+	Object *found = nullptr;
+	double best_up = 0.7;
+	bool world_floor = false;
+	for (int i = 0; i < p_character->get_slide_collision_count(); i++) {
+		const PhysicsServer3D::MotionResult &hit = p_character->get_slide_collision(i);
+		const double up = _hit_normal(hit).y;
+		if (up <= 0.7) {
+			continue;
+		}
+
+		Object *other = _hit_collider(hit);
+		if (_is_character(other) && other != p_character) {
+			if (up >= best_up) {
+				best_up = up;
+				found = other;
+			}
+		} else {
+			world_floor = true;
+		}
+	}
+
+	return world_floor ? nullptr : found;
+}
+
+Object *HeroBodyCore::character_underfoot() {
+	CharacterBody3D *character = _character();
+	ERR_FAIL_NULL_V(character, nullptr);
+	return _character_underfoot(character);
+}
+
+bool HeroBodyCore::is_standing_on_character() {
+	return character_underfoot() != nullptr;
+}
+
+void HeroBodyCore::_apply_gravity(CharacterBody3D *p_character, double p_delta) {
+	Vector3 accel = p_character->get_gravity();
+	Vector3 velocity = p_character->get_velocity();
+	bool lift_hang = f_lift_hang.read(p_character);
+	if (lift_hang && (p_character->is_on_floor() || (double)velocity.y <= 0.0)) {
+		lift_hang = false;
+		p_character->set(SNAME("_lift_hang"), false);
+	}
+
+	if (lift_hang && (double)velocity.y > 0.0) {
+		static constexpr double LIFT_HANG_BAND = 6.0;
+		static constexpr double LIFT_HANG_SCALE = 0.2;
+		const double rise = VU::clampf((double)velocity.y / LIFT_HANG_BAND, 0.0, 1.0);
+		double hang = 1.0 - rise;
+		hang = hang * hang * (3.0 - 2.0 * hang);
+		accel *= (real_t)VU::lerpf(1.0, LIFT_HANG_SCALE, hang);
+	} else if ((double)velocity.y < 0.0) {
+		static constexpr double FALL_GRAVITY_SCALE = 1.4;
+		accel *= (real_t)FALL_GRAVITY_SCALE;
+	}
+
+	// Slowed time bends the arc: gravity falls with the square of the scale.
+	const double air_scale = _time_scale(p_character, part_air);
+	velocity += accel * (real_t)p_delta * (real_t)air_scale * (real_t)air_scale;
+	static constexpr double MAX_FALL_SPEED = 32.0;
+	velocity.y = (real_t)VU::maxf(velocity.y, -MAX_FALL_SPEED);
+	p_character->set_velocity(velocity);
+}
+
+void HeroBodyCore::apply_gravity(double p_delta) {
+	CharacterBody3D *character = _character();
+	ERR_FAIL_NULL(character);
+	_apply_gravity(character, p_delta);
+}
+
+void HeroBodyCore::_update_locomotion_anim(CharacterBody3D *p_character, double p_delta, const Vector2 &p_move_input) {
+	static constexpr double LOCOMOTION_BLEND_SPEED = 5.5;
+	Vector2 blend;
+	const Vector3 velocity = p_character->get_velocity();
+	// A slide holds the legs still, so a body with no slide pose glides on idle legs.
+	Object *move_component = f_move_component.read_object(p_character);
+	const bool sliding = (int)f_move_stance.read(p_character) == stance_slide;
+	if (p_character->is_on_floor() && move_component && !sliding) {
+		const Vector2 input = p_move_input.is_finite() ? p_move_input : _movement_direction(p_character, move_component);
+		if ((double)input.length_squared() > 0.01) {
+			blend = input.limit_length(1.0);
+		} else {
+			const Vector3 planar(velocity.x, 0.0, velocity.z);
+			if ((double)planar.length() > 0.2) {
+				const Basis basis = p_character->get_global_basis();
+				Vector3 forward = -basis.get_column(2);
+				Vector3 right = basis.get_column(0);
+				forward.y = 0.0;
+				right.y = 0.0;
+				if ((double)forward.length_squared() > 0.001) {
+					forward = forward.normalized();
+				}
+				if ((double)right.length_squared() > 0.001) {
+					right = right.normalized();
+				}
+				const double speed = planar.length();
+				const Vector3 dir = planar / (real_t)speed;
+				blend = Vector2(dir.dot(right), dir.dot(forward)) * (real_t)VU::clampf(speed / _move_speed(p_character), 0.0, 1.0);
+			}
+		}
+	}
+
+	// The pause menu drops the body into idle with no blend.
+	if (_pause_holds_idle(p_character) && (double)velocity.x == 0.0 && (double)velocity.z == 0.0) {
+		p_character->set(SNAME("locomotion_blend"), Vector2());
+		return;
+	}
+
+	const Vector2 now = f_locomotion_blend.read(p_character);
+	p_character->set(SNAME("locomotion_blend"), now.move_toward(blend, (real_t)(LOCOMOTION_BLEND_SPEED * p_delta)));
+}
+
+void HeroBodyCore::update_locomotion_anim(double p_delta, const Vector2 &p_move_input) {
+	CharacterBody3D *character = _character();
+	ERR_FAIL_NULL(character);
+	_update_locomotion_anim(character, p_delta, p_move_input);
+}
+
 double HeroBodyCore::health_fraction() {
 	CharacterBody3D *character = _character();
 	ERR_FAIL_NULL_V(character, 1.0);
@@ -229,4 +391,9 @@ void HeroBodyCore::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("setup", "character", "classes"), &HeroBodyCore::setup);
 	ClassDB::bind_method(D_METHOD("upright_move_speed"), &HeroBodyCore::upright_move_speed);
 	ClassDB::bind_method(D_METHOD("health_fraction"), &HeroBodyCore::health_fraction);
+	ClassDB::bind_method(D_METHOD("move_speed"), &HeroBodyCore::move_speed);
+	ClassDB::bind_method(D_METHOD("character_underfoot"), &HeroBodyCore::character_underfoot);
+	ClassDB::bind_method(D_METHOD("is_standing_on_character"), &HeroBodyCore::is_standing_on_character);
+	ClassDB::bind_method(D_METHOD("apply_gravity", "delta"), &HeroBodyCore::apply_gravity);
+	ClassDB::bind_method(D_METHOD("update_locomotion_anim", "delta", "move_input"), &HeroBodyCore::update_locomotion_anim);
 }
