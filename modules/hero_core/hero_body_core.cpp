@@ -191,6 +191,12 @@ double HeroBodyCore::_time_scale(CharacterBody3D *p_character, int p_part) {
 	return p_part < scales.size() ? (double)scales[p_part] : 1.0;
 }
 
+// Character.step_height(): body.step_height, data.step_height, or StepMount.STEP_HEIGHT.
+double HeroBodyCore::_step_height(CharacterBody3D *p_character) {
+	Object *data = _data(p_character);
+	return data ? (double)f_data_step_height.read(data) : default_step_height;
+}
+
 // KinematicCollision3D.get_normal() and get_collider() of a slide collision: its first contact.
 static Vector3 _hit_normal(const PhysicsServer3D::MotionResult &p_hit) {
 	return p_hit.collision_count > 0 ? p_hit.collisions[0].normal : Vector3();
@@ -387,6 +393,255 @@ double HeroBodyCore::health_fraction() {
 	return living / (double)maximum;
 }
 
+// Character.is_launch_locked(): _launch and _launch.is_locked(), a knock up in any phase but IDLE.
+bool HeroBodyCore::_launch_locked(CharacterBody3D *p_character) {
+	Object *launch = f_launch.read_object(p_character);
+	return launch && (int)f_launch_phase.read(launch) != launch_idle;
+}
+
+// True when a SkillLoadout query list (filled by SkillLoadout._rebuild_queries) holds no skill. Then the
+// query's loop runs no skill and its answer needs no call. A loadout without such a list always asks.
+bool HeroBodyCore::_list_empty(Object *p_loadout, HeroField &p_list) {
+	const Variant list = p_list.read(p_loadout);
+	if (list.get_type() != Variant::ARRAY) {
+		return false;
+	}
+	const Array skills = list;
+	return skills.is_empty();
+}
+
+// skill_loadout and skill_loadout.is_movement_locked(): motion_holds of its player, then the skills of
+// _movement_blockers, asked through the loadout while it has one.
+bool HeroBodyCore::_movement_locked(CharacterBody3D *p_character) {
+	Object *loadout = f_skill_loadout.read_object(p_character);
+	if (!loadout) {
+		return false;
+	}
+	if (f_loadout_player.read_object(loadout) == p_character && _list_empty(loadout, f_movement_blockers)) {
+		return (int64_t)f_motion_holds.read(p_character) > 0;
+	}
+	return loadout->call(SNAME("is_movement_locked"));
+}
+
+// Character._push_off_character(): speed away from a character under the feet.
+bool HeroBodyCore::_push_off_character(CharacterBody3D *p_character) {
+	if (_movement_locked(p_character)) {
+		return false;
+	}
+
+	Node3D *support = Object::cast_to<Node3D>(_character_underfoot(p_character));
+	if (!support) {
+		return false;
+	}
+
+	static constexpr double CHARACTER_SLIDE_SPEED = 5.5;
+	p_character->set_floor_snap_length(0.0);
+	Vector3 away = p_character->get_global_position() - support->get_global_position();
+	away.y = 0.0;
+	if ((double)away.length_squared() < 0.0004) {
+		const Vector3 side = p_character->get_global_basis().get_column(0);
+		away = Vector3(side.x, 0.0, side.z);
+	}
+	if ((double)away.length_squared() < 0.0001) {
+		away = Vector3(1, 0, 0);
+	}
+
+	away = away.normalized();
+	Vector3 velocity = p_character->get_velocity();
+	Vector3 flat(velocity.x, 0.0, velocity.z);
+	double outward = flat.dot(away);
+	const Vector3 tangent = flat - away * (real_t)outward;
+	if (outward < CHARACTER_SLIDE_SPEED) {
+		outward = CHARACTER_SLIDE_SPEED;
+	}
+
+	flat = tangent + away * (real_t)outward;
+	velocity.x = flat.x;
+	velocity.z = flat.z;
+	p_character->set_velocity(velocity);
+	return true;
+}
+
+// Character._apply_floor_pull().
+void HeroBodyCore::_apply_floor_pull(CharacterBody3D *p_character) {
+	if ((double)f_floor_pull_left.read(p_character) <= 0.0 || _launch_locked(p_character)) {
+		return;
+	}
+
+	Vector3 velocity = p_character->get_velocity();
+	if (!(bool)p_character->call(SNAME("is_flight_floor_blocked"))) {
+		velocity.y = (real_t)VU::minf(velocity.y, -(double)f_floor_pull_speed.read(p_character));
+		p_character->set_velocity(velocity);
+	} else if (_is_flyer(p_character)) {
+		velocity.y = (real_t)VU::minf(velocity.y, 0.0);
+		p_character->set_velocity(velocity);
+	}
+}
+
+// Character.is_mounting_step(): _steps != null and _steps.is_mounting(), through its native core.
+bool HeroBodyCore::_is_mounting_step(CharacterBody3D *p_character) {
+	Object *steps = f_steps.read_object(p_character);
+	if (!steps) {
+		return false;
+	}
+	HeroStepMount *mount = Object::cast_to<HeroStepMount>(f_step_core.read_object(steps));
+	if (mount) {
+		return mount->is_mounting();
+	}
+	return f_step_mounting.read(steps);
+}
+
+// `if _steps: _steps.cancel()`: StepMount.cancel() drops the rise, in the script and in its core.
+void HeroBodyCore::_cancel_step(CharacterBody3D *p_character) {
+	Object *steps = f_steps.read_object(p_character);
+	if (!steps) {
+		return;
+	}
+	if ((bool)f_step_mounting.read(steps)) {
+		steps->set(f_step_mounting.get_name(), false);
+	}
+	HeroStepMount *mount = Object::cast_to<HeroStepMount>(f_step_core.read_object(steps));
+	if (mount) {
+		mount->cancel();
+	}
+}
+
+// Character._try_step(): the step onto a low lip, through the StepMount of the body and its native core.
+bool HeroBodyCore::_try_step(CharacterBody3D *p_character, double p_delta) {
+	const bool skip = _is_flyer(p_character) || _launch_locked(p_character) || (bool)f_is_dead.read(p_character) ||
+			(double)p_character->get_floor_snap_length() <= 0.0 || (double)p_character->get_velocity().y > 0.05;
+	if (skip) {
+		_cancel_step(p_character);
+		return false;
+	}
+
+	Object *steps = f_steps.read_object(p_character);
+	if (!steps) {
+		steps = p_character->call(SNAME("_step_driver")).get_validated_object();
+	}
+	ERR_FAIL_NULL_V(steps, false);
+	const double height = _step_height(p_character);
+	steps->set(SNAME("step_height"), height);
+	bool stepping;
+	HeroStepMount *mount = Object::cast_to<HeroStepMount>(f_step_core.read_object(steps));
+	if (mount) {
+		// StepMount.begin() with its core: the core takes the height, then begins.
+		mount->set_step_height(height);
+		stepping = mount->begin(p_delta);
+	} else {
+		stepping = steps->call(SNAME("begin"), p_delta);
+	}
+	if (stepping) {
+		_set_airborne(p_character, false);
+	}
+	return stepping;
+}
+
+// Character._clip_shove(): takes away the part of the shove driving into a wall.
+void HeroBodyCore::_clip_shove(CharacterBody3D *p_character, bool p_stepping) {
+	Vector3 shove = f_shove_velocity.read(p_character);
+	const double floor_max = p_character->get_floor_max_angle();
+	bool changed = false;
+	for (int index = 0; index < p_character->get_slide_collision_count(); index++) {
+		const PhysicsServer3D::MotionResult &hit = p_character->get_slide_collision(index);
+		const Node *node = Object::cast_to<Node>(_hit_collider(hit));
+		const bool soaks = node && node->has_meta(soaks_shove_meta);
+		const double angle = hit.collision_count > 0 ? (double)hit.collisions[0].get_angle(Vector3(0, 1, 0)) : 0.0;
+		if (!soaks && (p_stepping || angle <= floor_max)) {
+			continue;
+		}
+
+		Vector3 normal = _hit_normal(hit);
+		normal.y = 0.0;
+		if ((double)normal.length_squared() < 0.0001) {
+			continue;
+		}
+
+		normal = normal.normalized();
+		const double into = -shove.dot(normal);
+		if (into > 0.0) {
+			shove += normal * (real_t)into;
+			changed = true;
+		}
+	}
+	if (changed) {
+		p_character->set(SNAME("_shove_velocity"), shove);
+	}
+}
+
+void HeroBodyCore::_slide_with_shove(CharacterBody3D *p_character) {
+	_push_off_character(p_character);
+	// not is_launch_locked() and has_shove().
+	const bool shoved = !_launch_locked(p_character) &&
+			(double)((Vector3)f_shove_velocity.read(p_character)).length_squared() > 0.0001;
+	Vector3 velocity = p_character->get_velocity();
+	const double walk_x = velocity.x;
+	const double walk_z = velocity.z;
+	// A yank drags the body alone, so the walk adds nothing.
+	if (shoved && (double)f_yank_left.read(p_character) > 0.0) {
+		velocity.x = 0.0;
+		velocity.z = 0.0;
+	}
+
+	// A taut leash keeps the walk from carrying the body farther away. The script works the
+	// components as GDScript floats (doubles).
+	const Vector3 leash = f_leash_out.read(p_character);
+	const double away = (double)velocity.x * (double)leash.x + (double)velocity.z * (double)leash.z;
+	if (away > 0.0) {
+		velocity.x = (real_t)((double)velocity.x - (double)leash.x * away);
+		velocity.z = (real_t)((double)velocity.z - (double)leash.z * away);
+	}
+
+	if (shoved) {
+		const Vector3 shove = f_shove_velocity.read(p_character);
+		velocity.x = (real_t)((double)velocity.x + (double)shove.x);
+		velocity.z = (real_t)((double)velocity.z + (double)shove.z);
+	}
+	p_character->set_velocity(velocity);
+
+	_apply_floor_pull(p_character);
+	const double saved_snap = p_character->get_floor_snap_length();
+	const bool stepping = _try_step(p_character, p_character->get_physics_process_delta_time());
+	p_character->move_and_slide();
+	if (shoved) {
+		_clip_shove(p_character, stepping);
+	}
+
+	if (stepping) {
+		Object *steps = f_steps.read_object(p_character);
+		HeroStepMount *mount = steps ? Object::cast_to<HeroStepMount>(f_step_core.read_object(steps)) : nullptr;
+		if (mount) {
+			mount->finish(saved_snap);
+		} else if (steps) {
+			steps->call(SNAME("finish"), saved_snap);
+		}
+		_set_airborne(p_character, false);
+		// The step face stops the body for the tick of the rise, so the walk speed goes on over it.
+		if (!shoved) {
+			Vector3 after = p_character->get_velocity();
+			after.x = (real_t)walk_x;
+			after.z = (real_t)walk_z;
+			p_character->set_velocity(after);
+		}
+	}
+
+	if (!shoved) {
+		return;
+	}
+
+	// The walk speed holds the push off a character under the feet, so the shove never stays in it.
+	Vector3 after = p_character->get_velocity();
+	after.x = (real_t)walk_x;
+	after.z = (real_t)walk_z;
+	p_character->set_velocity(after);
+}
+
+void HeroBodyCore::slide_with_shove() {
+	CharacterBody3D *character = _character();
+	ERR_FAIL_NULL(character);
+	_slide_with_shove(character);
+}
+
 void HeroBodyCore::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("setup", "character", "classes"), &HeroBodyCore::setup);
 	ClassDB::bind_method(D_METHOD("upright_move_speed"), &HeroBodyCore::upright_move_speed);
@@ -396,4 +651,5 @@ void HeroBodyCore::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("is_standing_on_character"), &HeroBodyCore::is_standing_on_character);
 	ClassDB::bind_method(D_METHOD("apply_gravity", "delta"), &HeroBodyCore::apply_gravity);
 	ClassDB::bind_method(D_METHOD("update_locomotion_anim", "delta", "move_input"), &HeroBodyCore::update_locomotion_anim);
+	ClassDB::bind_method(D_METHOD("slide_with_shove"), &HeroBodyCore::slide_with_shove);
 }
