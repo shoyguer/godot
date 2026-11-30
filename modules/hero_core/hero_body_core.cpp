@@ -191,6 +191,36 @@ double HeroBodyCore::_time_scale(CharacterBody3D *p_character, int p_part) {
 	return p_part < scales.size() ? (double)scales[p_part] : 1.0;
 }
 
+// Character.jump_velocity: the hero jump, the status jump multiplier, the chrono AIR scale.
+double HeroBodyCore::_jump_velocity(CharacterBody3D *p_character) {
+	Object *data = _data(p_character);
+	double jump = data ? (double)f_data_jump_force.read(data) : 15.0;
+	Object *status = f_status_container.read_object(p_character);
+	if (status) {
+		jump *= (double)f_jump_mult.read(status);
+	}
+
+	jump *= _time_scale(p_character, part_air);
+	return jump;
+}
+
+// Character.move_acceleration and move_friction: the hero value under the chrono MOVE scale.
+double HeroBodyCore::_move_acceleration(CharacterBody3D *p_character) {
+	Object *data = _data(p_character);
+	return (data ? (double)f_data_acceleration.read(data) : 32.0) * _time_scale(p_character, part_move);
+}
+
+double HeroBodyCore::_move_friction(CharacterBody3D *p_character) {
+	Object *data = _data(p_character);
+	return (data ? (double)f_data_friction.read(data) : 32.0) * _time_scale(p_character, part_move);
+}
+
+// Character.air_control.
+double HeroBodyCore::_air_control(CharacterBody3D *p_character) {
+	Object *data = _data(p_character);
+	return data ? (double)f_data_air_control.read(data) : 1.0;
+}
+
 // Character.step_height(): body.step_height, data.step_height, or StepMount.STEP_HEIGHT.
 double HeroBodyCore::_step_height(CharacterBody3D *p_character) {
 	Object *data = _data(p_character);
@@ -399,6 +429,56 @@ bool HeroBodyCore::_launch_locked(CharacterBody3D *p_character) {
 	return launch && (int)f_launch_phase.read(launch) != launch_idle;
 }
 
+// Character.launch_in_air(): _launch and _launch.in_air(), the RISE and FALL phases.
+bool HeroBodyCore::_launch_in_air(CharacterBody3D *p_character) {
+	Object *launch = f_launch.read_object(p_character);
+	if (!launch) {
+		return false;
+	}
+	const int phase = f_launch_phase.read(launch);
+	return phase == launch_rise || phase == launch_fall;
+}
+
+// Character.is_exiled(): _chrono != null and _chrono.exiled.
+bool HeroBodyCore::_exiled(CharacterBody3D *p_character) {
+	Object *chrono = f_chrono.read_object(p_character);
+	return chrono && (bool)f_exiled.read(chrono);
+}
+
+// Character.is_stunned(): status_container and status_container.is_stunned().
+bool HeroBodyCore::_stunned(CharacterBody3D *p_character) {
+	Object *status = f_status_container.read_object(p_character);
+	return status && (bool)f_stunned.read(status);
+}
+
+// Character.is_max_ecstatic(): the siren enchant (SirenController.is_enchanted) or the ecstasy lock
+// (EcstasyController.is_max).
+bool HeroBodyCore::_max_ecstatic(CharacterBody3D *p_character) {
+	Object *siren = f_siren.read_object(p_character);
+	if (siren && (bool)f_siren_enchanted.read(siren)) {
+		return true;
+	}
+	Object *ecstasy = f_ecstasy.read_object(p_character);
+	return ecstasy && (bool)f_ecstasy_max.read(ecstasy);
+}
+
+// Character.blocks_gameplay_input(): false unless _is_local(), and a dummy is never local. A local
+// body asks the script (pause menu, chat, finale, rewind, open HUDs).
+bool HeroBodyCore::_blocks_gameplay_input(CharacterBody3D *p_character) {
+	if ((bool)f_is_dummy.read(p_character)) {
+		return false;
+	}
+	return p_character->call(SNAME("blocks_gameplay_input"));
+}
+
+// Character.pause_holds_idle(): false unless _is_local(), as above.
+bool HeroBodyCore::_pause_holds_idle(CharacterBody3D *p_character) {
+	if ((bool)f_is_dummy.read(p_character)) {
+		return false;
+	}
+	return p_character->call(SNAME("pause_holds_idle"));
+}
+
 // True when a SkillLoadout query list (filled by SkillLoadout._rebuild_queries) holds no skill. Then the
 // query's loop runs no skill and its answer needs no call. A loadout without such a list always asks.
 bool HeroBodyCore::_list_empty(Object *p_loadout, HeroField &p_list) {
@@ -421,6 +501,41 @@ bool HeroBodyCore::_movement_locked(CharacterBody3D *p_character) {
 		return (int64_t)f_motion_holds.read(p_character) > 0;
 	}
 	return loadout->call(SNAME("is_movement_locked"));
+}
+
+// HeroMoveComponent._crouch_locked(): blocks_gameplay_input(), then skill_loadout.is_crouch_locked():
+// a launch or the exile, then the skills of _action_blockers, asked through the loadout while it has one.
+bool HeroBodyCore::_crouch_locked(CharacterBody3D *p_character) {
+	if (_blocks_gameplay_input(p_character)) {
+		return true;
+	}
+	Object *loadout = f_skill_loadout.read_object(p_character);
+	if (!loadout) {
+		return false;
+	}
+	if (f_loadout_player.read_object(loadout) == p_character && _list_empty(loadout, f_action_blockers)) {
+		return _launch_locked(p_character) || _exiled(p_character);
+	}
+	return loadout->call(SNAME("is_crouch_locked"));
+}
+
+// skill_loadout.steer_movement(input): the input as is unless a skill of _steerers steers.
+Vector2 HeroBodyCore::_steer_movement(CharacterBody3D *p_character, const Vector2 &p_input) {
+	Object *loadout = f_skill_loadout.read_object(p_character);
+	if (!loadout || _list_empty(loadout, f_steerers)) {
+		return p_input;
+	}
+	return loadout->call(SNAME("steer_movement"), p_input);
+}
+
+// skill_loadout and skill_loadout.drive_planar(delta, input): false unless a skill of _planar_drivers
+// may drive.
+bool HeroBodyCore::_drive_planar(CharacterBody3D *p_character, double p_delta, const Vector2 &p_input) {
+	Object *loadout = f_skill_loadout.read_object(p_character);
+	if (!loadout || _list_empty(loadout, f_planar_drivers)) {
+		return false;
+	}
+	return loadout->call(SNAME("drive_planar"), p_delta, p_input);
 }
 
 // Character._push_off_character(): speed away from a character under the feet.
@@ -652,4 +767,7 @@ void HeroBodyCore::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("apply_gravity", "delta"), &HeroBodyCore::apply_gravity);
 	ClassDB::bind_method(D_METHOD("update_locomotion_anim", "delta", "move_input"), &HeroBodyCore::update_locomotion_anim);
 	ClassDB::bind_method(D_METHOD("slide_with_shove"), &HeroBodyCore::slide_with_shove);
+	ClassDB::bind_method(D_METHOD("walk_tick", "delta", "idle"), &HeroBodyCore::walk_tick);
+	ClassDB::bind_method(D_METHOD("walk_prepare", "delta", "idle"), &HeroBodyCore::walk_prepare);
+	ClassDB::bind_method(D_METHOD("movement_direction"), &HeroBodyCore::movement_direction);
 }
