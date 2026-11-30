@@ -1,6 +1,11 @@
 # Runs the hero_core equivalence checks in the bench copy at Idle priority and prints each verdict line.
 #
 # Usage: powershell -File hero_tools\run_checks.ps1 [-Checks walk_check,trail_check] [-Exe path] [-TimeoutSec N]
+#
+# body_check is a bot match of the bench (tools/perf_bench/bench.tscn, watch mode, with a window) run
+# with --bodycheck: every tick each body compares the answers of HeroBodyCore with the GDScript, and the
+# walk tick up to the shove slide (HeroBodyCore.walk_prepare) with the GDScript of the move states.
+# Verdict lines BODY_CHECK and WALK_CHECK.
 
 param(
 	[string[]]$Checks = @("step_mount_check", "walk_check", "aim_check", "legs_check", "lod_check",
@@ -20,6 +25,11 @@ foreach ($check in $Checks) {
 	$args = @("--headless")
 	if ($check -ne "occluder_check") { $args += @("--fixed-fps", "60") }
 	$args += @("--path", $Copy, $scene, "--", "--test-run")
+	if ($check -eq "body_check") {
+		$out = $OutDir -replace "\\", "/"
+		$args = @("--path", $Copy, "--audio-driver", "Dummy", "res://tools/perf_bench/bench.tscn", "--", "--test-run",
+			"--mode=watch", "--settle=5", "--seconds=60", "--bodycheck", "--label=body_check", "--out=$out")
+	}
 	$log = Join-Path $OutDir "$check.log"
 	$start = Get-Date
 	$p = Start-Process -FilePath $Exe -ArgumentList $args -NoNewWindow -PassThru -RedirectStandardOutput $log -RedirectStandardError "$log.err"
