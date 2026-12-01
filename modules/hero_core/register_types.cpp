@@ -36,6 +36,7 @@
 #include "hero_bot_legs.h"
 #include "hero_motion_core.h"
 #include "hero_skill_core.h"
+#include "hero_skill_loadout_core.h"
 #include "hero_step_mount.h"
 #include "hero_tick_smoother.h"
 #include "hero_trail.h"
@@ -53,6 +54,7 @@ void initialize_hero_core_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(HeroBotLegs);
 	GDREGISTER_CLASS(HeroMotionCore);
 	GDREGISTER_CLASS(HeroSkillCore);
+	GDREGISTER_CLASS(HeroSkillLoadoutCore);
 	GDREGISTER_CLASS(HeroStepMount);
 	GDREGISTER_CLASS(HeroTickSmoother);
 	GDREGISTER_CLASS(HeroTrailCore);
