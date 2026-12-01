@@ -35,6 +35,7 @@
 #include "hero_body_core.h"
 #include "hero_bot_aim.h"
 #include "hero_bot_legs.h"
+#include "hero_bot_pilot.h"
 #include "hero_ledge_core.h"
 #include "hero_motion_core.h"
 #include "hero_skill_core.h"
@@ -56,6 +57,7 @@ void initialize_hero_core_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(HeroBodyCore);
 	GDREGISTER_CLASS(HeroBotAim);
 	GDREGISTER_CLASS(HeroBotLegs);
+	GDREGISTER_CLASS(HeroBotPilot);
 	GDREGISTER_CLASS(HeroLedgeCore);
 	GDREGISTER_CLASS(HeroMotionCore);
 	GDREGISTER_CLASS(HeroSkillCore);
