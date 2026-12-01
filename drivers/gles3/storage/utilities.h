@@ -54,7 +54,9 @@ private:
 
 	/* VISIBILITY NOTIFIER */
 
-	mutable RID_Owner<VisibilityNotifier> visibility_notifier_owner;
+	// Thread safe: RenderingServer allocates the RID on the calling thread (FUNCRIDSPLIT), while the render
+	// thread may be freeing notifiers or checking ownership of the RIDs it frees.
+	mutable RID_Owner<VisibilityNotifier, true> visibility_notifier_owner;
 
 	/* MISC */
 
