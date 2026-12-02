@@ -35,6 +35,15 @@ if ($Stage -eq "gen") {
 	$suffix = "pgo"
 	$cc = "-fprofile-instr-use=$Profile -Wno-profile-instr-out-of-date -Wno-profile-instr-unprofiled -Wno-backend-plugin"
 	$link = ""
+	# SCons does not see a new profile (same flags), and objects of two profiles do not link together
+	# ("ProfileSummary: IDs have conflicting values"). A new profile drops every object of the pgo suffix.
+	$stamp = "bin\obj\pgo_profile.stamp"
+	$profileTime = (Get-Item $Profile).LastWriteTimeUtc.Ticks.ToString()
+	if (-not (Test-Path $stamp) -or (Get-Content $stamp -Raw).Trim() -ne $profileTime) {
+		Get-ChildItem bin\obj -Recurse -File | Where-Object { $_.Name -match "\.llvm\.pgo\." } | Remove-Item -Force
+		Set-Content -Path $stamp -Value $profileTime -Encoding ascii
+		"new profile: dropped the old pgo objects"
+	}
 }
 
 $start = Get-Date
