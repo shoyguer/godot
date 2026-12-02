@@ -9,7 +9,7 @@
 
 param(
 	[string[]]$Checks = @("step_mount_check", "walk_check", "aim_check", "legs_check", "lod_check",
-		"smoother_check", "trail_check", "swoosh_check"),
+		"smoother_check", "trail_check", "swoosh_check", "pilot_check", "vitals_check"),
 	[string]$Exe = "C:\Github\godot\bin\godot.windows.editor.x86_64.llvm.console.exe",
 	[string]$Copy = "$env:LOCALAPPDATA\hero_shooter_bench\copy",
 	[string]$OutDir = "$env:LOCALAPPDATA\hero_shooter_bench\checks",
