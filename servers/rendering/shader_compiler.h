@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/os/mutex.h"
 #include "core/templates/pair.h"
 #include "servers/rendering/rendering_server_enums.h"
 #include "servers/rendering/shader_language.h"
@@ -110,6 +111,11 @@ public:
 	};
 
 private:
+	// compile() works on the members below, and a renderer that creates resources asynchronously
+	// compiles shaders on whatever thread creates them (resource loaders, the main thread and the
+	// render thread at once). Not every caller locks around the compiler, so compile() locks itself.
+	Mutex mutex;
+
 	ShaderLanguage parser;
 
 	String _get_sampler_name(ShaderLanguage::TextureFilter p_filter, ShaderLanguage::TextureRepeat p_repeat);
