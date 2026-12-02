@@ -67,6 +67,29 @@ void RenderingServerDefault::_free(RID p_rid) {
 	}
 }
 
+/* COMMAND ARGUMENTS */
+
+Ref<Image> RenderingServerDefault::_detach(const Ref<Image> &p_image) {
+	if (p_image.is_null()) {
+		return p_image;
+	}
+
+	Ref<Image> copy;
+	copy.instantiate();
+	copy->copy_internals_from(p_image);
+	return copy;
+}
+
+Vector<Ref<Image>> RenderingServerDefault::_detach(const Vector<Ref<Image>> &p_images) {
+	Vector<Ref<Image>> copies;
+	copies.resize(p_images.size());
+	Ref<Image> *w = copies.ptrw();
+	for (int i = 0; i < p_images.size(); i++) {
+		w[i] = _detach(p_images[i]);
+	}
+	return copies;
+}
+
 /* EVENT QUEUING */
 
 void RenderingServerDefault::request_frame_drawn_callback(const Callable &p_callable) {
