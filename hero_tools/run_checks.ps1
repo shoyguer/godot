@@ -6,10 +6,15 @@
 # with --bodycheck: every tick each body compares the answers of HeroBodyCore with the GDScript, and the
 # walk tick up to the shove slide (HeroBodyCore.walk_prepare) with the GDScript of the move states.
 # Verdict lines BODY_CHECK and WALK_CHECK.
+# body2_check is the same kind of bot match run with --body2check: the native vitals, frame drawing and
+# ledge cores (HeroVitalsCore, HeroAnimSyncCore, HeroLedgeCore) against the GDScript. Verdict BODY2_CHECK.
+# skill_check starts the practice range and ticks two copies of each hero's loadout on the local body,
+# one on the GDScript skill base and one on the native one (HeroSkillLoadoutCore, HeroSkillCore), with
+# the same pad presses and locks, and compares states and answers every tick. Verdict SKILL_CHECK.
 
 param(
 	[string[]]$Checks = @("step_mount_check", "walk_check", "aim_check", "legs_check", "lod_check",
-		"smoother_check", "trail_check", "swoosh_check", "pilot_check", "vitals_check"),
+		"smoother_check", "trail_check", "swoosh_check", "pilot_check", "vitals_check", "skill_check"),
 	[string]$Exe = "C:\Github\godot\bin\godot.windows.editor.x86_64.llvm.console.exe",
 	[string]$Copy = "$env:LOCALAPPDATA\hero_shooter_bench\copy",
 	[string]$OutDir = "$env:LOCALAPPDATA\hero_shooter_bench\checks",
@@ -29,6 +34,16 @@ foreach ($check in $Checks) {
 		$out = $OutDir -replace "\\", "/"
 		$args = @("--path", $Copy, "--audio-driver", "Dummy", "res://tools/perf_bench/bench.tscn", "--", "--test-run",
 			"--mode=watch", "--settle=5", "--seconds=60", "--bodycheck", "--label=body_check", "--out=$out")
+	}
+	if ($check -eq "skill_check") {
+		# The practice range with a window, as the bench runs; both skill bases tick on the local body.
+		$args = @("--fixed-fps", "60", "--path", $Copy, "--audio-driver", "Dummy",
+			"res://tools/hero_core_check/skill_check.tscn", "--", "--test-run")
+	}
+	if ($check -eq "body2_check") {
+		$out = $OutDir -replace "\\", "/"
+		$args = @("--path", $Copy, "--audio-driver", "Dummy", "res://tools/perf_bench/bench.tscn", "--", "--test-run",
+			"--mode=watch", "--settle=5", "--seconds=60", "--body2check", "--label=body2_check", "--out=$out")
 	}
 	$log = Join-Path $OutDir "$check.log"
 	$start = Get-Date
