@@ -128,6 +128,38 @@ public:
 #define MAIN_THREAD_SYNC_WARN WARN_PRINT("Call to " + String(__FUNCTION__) + " causing RenderingServer synchronizations on every frame. This significantly affects performance.");
 #endif
 
+	// A queued command runs later on the render thread, so it must not share mutable state with the
+	// caller, who may change it in the meantime: an Image refilled with Image::set_data() for the next
+	// update, or a packed array or Array edited in place (a Variant copy of those shares the container).
+	// The copies share their data copy-on-write, so no pixel or element is copied here.
+	template <typename T>
+	static _FORCE_INLINE_ const T &_detach(const T &p_value) { return p_value; }
+	static Ref<Image> _detach(const Ref<Image> &p_image);
+	static Vector<Ref<Image>> _detach(const Vector<Ref<Image>> &p_images);
+
+// Like FUNC2 and FUNC3, but the queued command gets detached copies of the arguments.
+#define FUNC2DETACH(m_type, m_arg1, m_arg2) \
+	virtual void m_type(m_arg1 p1, m_arg2 p2) override { \
+		WRITE_ACTION \
+		if (ASYNC_COND_PUSH) { \
+			command_queue.push(server_name, &ServerName::m_type, _detach(p1), _detach(p2)); \
+		} else { \
+			command_queue.flush_if_pending(); \
+			server_name->m_type(p1, p2); \
+		} \
+	}
+
+#define FUNC3DETACH(m_type, m_arg1, m_arg2, m_arg3) \
+	virtual void m_type(m_arg1 p1, m_arg2 p2, m_arg3 p3) override { \
+		WRITE_ACTION \
+		if (ASYNC_COND_PUSH) { \
+			command_queue.push(server_name, &ServerName::m_type, _detach(p1), _detach(p2), _detach(p3)); \
+		} else { \
+			command_queue.flush_if_pending(); \
+			server_name->m_type(p1, p2, p3); \
+		} \
+	}
+
 	/* TEXTURE API */
 
 #define ServerName RendererTextureStorage
@@ -150,7 +182,7 @@ public:
 		if (Thread::get_caller_id() == server_thread || RSG::rasterizer->can_create_resources_async()) { \
 			RSG::texture_storage->m_type##_initialize(ret, p1); \
 		} else { \
-			command_queue.push(RSG::texture_storage, &RendererTextureStorage::m_type##_initialize, ret, p1); \
+			command_queue.push(RSG::texture_storage, &RendererTextureStorage::m_type##_initialize, ret, _detach(p1)); \
 		} \
 		return ret; \
 	}
@@ -161,7 +193,7 @@ public:
 		if (Thread::get_caller_id() == server_thread || RSG::rasterizer->can_create_resources_async()) { \
 			RSG::texture_storage->m_type##_initialize(ret, p1, p2); \
 		} else { \
-			command_queue.push(RSG::texture_storage, &RendererTextureStorage::m_type##_initialize, ret, p1, p2); \
+			command_queue.push(RSG::texture_storage, &RendererTextureStorage::m_type##_initialize, ret, _detach(p1), _detach(p2)); \
 		} \
 		return ret; \
 	}
@@ -172,7 +204,7 @@ public:
 		if (Thread::get_caller_id() == server_thread || RSG::rasterizer->can_create_resources_async()) { \
 			RSG::texture_storage->m_type##_initialize(ret, p1, p2, p3); \
 		} else { \
-			command_queue.push(RSG::texture_storage, &RendererTextureStorage::m_type##_initialize, ret, p1, p2, p3); \
+			command_queue.push(RSG::texture_storage, &RendererTextureStorage::m_type##_initialize, ret, _detach(p1), _detach(p2), _detach(p3)); \
 		} \
 		return ret; \
 	}
@@ -183,7 +215,7 @@ public:
 		if (Thread::get_caller_id() == server_thread || RSG::rasterizer->can_create_resources_async()) { \
 			RSG::texture_storage->m_type##_initialize(ret, p1, p2, p3, p4); \
 		} else { \
-			command_queue.push(RSG::texture_storage, &RendererTextureStorage::m_type##_initialize, ret, p1, p2, p3, p4); \
+			command_queue.push(RSG::texture_storage, &RendererTextureStorage::m_type##_initialize, ret, _detach(p1), _detach(p2), _detach(p3), _detach(p4)); \
 		} \
 		return ret; \
 	}
@@ -194,7 +226,7 @@ public:
 		if (Thread::get_caller_id() == server_thread || RSG::rasterizer->can_create_resources_async()) { \
 			RSG::texture_storage->m_type##_initialize(ret, p1, p2, p3, p4, p5); \
 		} else { \
-			command_queue.push(RSG::texture_storage, &RendererTextureStorage::m_type##_initialize, ret, p1, p2, p3, p4, p5); \
+			command_queue.push(RSG::texture_storage, &RendererTextureStorage::m_type##_initialize, ret, _detach(p1), _detach(p2), _detach(p3), _detach(p4), _detach(p5)); \
 		} \
 		return ret; \
 	}
@@ -205,7 +237,7 @@ public:
 		if (Thread::get_caller_id() == server_thread || RSG::rasterizer->can_create_resources_async()) { \
 			RSG::texture_storage->m_type##_initialize(ret, p1, p2, p3, p4, p5, p6); \
 		} else { \
-			command_queue.push(RSG::texture_storage, &RendererTextureStorage::m_type##_initialize, ret, p1, p2, p3, p4, p5, p6); \
+			command_queue.push(RSG::texture_storage, &RendererTextureStorage::m_type##_initialize, ret, _detach(p1), _detach(p2), _detach(p3), _detach(p4), _detach(p5), _detach(p6)); \
 		} \
 		return ret; \
 	}
@@ -235,8 +267,8 @@ public:
 	}
 
 	//these go through command queue if they are in another thread
-	FUNC3(texture_2d_update, RID, const Ref<Image> &, int)
-	FUNC2(texture_3d_update, RID, const Vector<Ref<Image>> &)
+	FUNC3DETACH(texture_2d_update, RID, const Ref<Image> &, int)
+	FUNC2DETACH(texture_3d_update, RID, const Vector<Ref<Image>> &)
 	FUNC4(texture_external_update, RID, int, int, uint64_t)
 	FUNC2(texture_proxy_update, RID, RID)
 
@@ -1192,6 +1224,8 @@ public:
 #undef ServerName
 #undef WRITE_ACTION
 #undef SYNC_DEBUG
+#undef FUNC2DETACH
+#undef FUNC3DETACH
 #ifdef DEBUG_ENABLED
 #undef MAIN_THREAD_SYNC_WARN
 #endif
