@@ -14,7 +14,10 @@ param(
 	[string]$OwnExe = "$env:LOCALAPPDATA\hero_shooter_bench\export_own\hsbench.exe",
 	[string]$OffExe = "$env:LOCALAPPDATA\hero_shooter_bench\export\hsbench.exe",
 	[string]$OffLabel = "off",
-	[string]$OwnLabel = "own"
+	[string]$OwnLabel = "own",
+	# Extra bench args per side, space separated, such as "--noskillcore --nopilotcore".
+	[string]$OffArgs = "",
+	[string]$OwnArgs = ""
 )
 
 $bench = "C:\Github\hero_shooter\tools\perf_bench"
@@ -42,18 +45,19 @@ if (($maxState -lt 100 -or $overlay -ne "ded574b5-45a0-4f42-8737-46345c09c238" -
 }
 
 $game = @("--mode=watch", "--map=tdm", "--team=6", "--seconds=75", "--settle=25", "--roster=fixed")
-function Run($label, $exe, $affinity) {
+function Run($label, $exe, $affinity, $extra) {
 	if (Test-Path (Join-Path $results "$label.json")) { Log "$label already done"; return }
-	$line = (& python (Join-Path $bench "run_bench.py") --label $label --exe $exe --exported --affinity $affinity --timeout 2400 --stall 900 -- @game |
+	$more = @($extra -split " " | Where-Object { $_ })
+	$line = (& python (Join-Path $bench "run_bench.py") --label $label --exe $exe --exported --affinity $affinity --timeout 2400 --stall 900 -- @game @more |
 		Select-String -Pattern "^BENCH live|FAIL|SCRIPT ERROR|Parse Error|^SYS " | Select-Object -First 3 |
 		ForEach-Object { $_.Line.Substring(0, [Math]::Min(300, $_.Line.Length)) }) -join " || "
 	Log $line
 }
 for ($i = 1; $i -le $Runs; $i++) {
-	Run "${Tag}_${OffLabel}_p_$i" $offExe "0xFF"
-	Run "${Tag}_${OwnLabel}_p_$i" $OwnExe "0xFF"
-	Run "${Tag}_${OffLabel}_e_$i" $offExe "0xF00"
-	Run "${Tag}_${OwnLabel}_e_$i" $OwnExe "0xF00"
+	Run "${Tag}_${OffLabel}_p_$i" $offExe "0xFF" $OffArgs
+	Run "${Tag}_${OwnLabel}_p_$i" $OwnExe "0xFF" $OwnArgs
+	Run "${Tag}_${OffLabel}_e_$i" $offExe "0xF00" $OffArgs
+	Run "${Tag}_${OwnLabel}_e_$i" $OwnExe "0xF00" $OwnArgs
 }
 Log "BATCH $Tag DONE"
 & python (Join-Path $bench "compare.py") "${Tag}_${OffLabel}_p" "${Tag}_${OwnLabel}_p"
