@@ -136,6 +136,7 @@ public:
 	static _FORCE_INLINE_ const T &_detach(const T &p_value) { return p_value; }
 	static Ref<Image> _detach(const Ref<Image> &p_image);
 	static Vector<Ref<Image>> _detach(const Vector<Ref<Image>> &p_images);
+	static Variant _detach(const Variant &p_value);
 
 // Like FUNC2 and FUNC3, but the queued command gets detached copies of the arguments.
 #define FUNC2DETACH(m_type, m_arg1, m_arg2) \
@@ -388,7 +389,7 @@ public:
 
 	FUNC2(material_set_shader, RID, RID)
 
-	FUNC3(material_set_param, RID, const StringName &, const Variant &)
+	FUNC3DETACH(material_set_param, RID, const StringName &, const Variant &)
 	FUNC2RC(Variant, material_get_param, RID, const StringName &)
 
 	FUNC2(material_set_render_priority, RID, int)
@@ -1012,7 +1013,7 @@ public:
 	FUNC4(instance_geometry_set_lightmap, RID, RID, const Rect2 &, int)
 	FUNC2(instance_geometry_set_lod_bias, RID, float)
 	FUNC2(instance_geometry_set_transparency, RID, float)
-	FUNC3(instance_geometry_set_shader_parameter, RID, const StringName &, const Variant &)
+	FUNC3DETACH(instance_geometry_set_shader_parameter, RID, const StringName &, const Variant &)
 	FUNC2RC(Variant, instance_geometry_get_shader_parameter, RID, const StringName &)
 	FUNC2RC(Variant, instance_geometry_get_shader_parameter_default_value, RID, const StringName &)
 	FUNC2SC(instance_geometry_get_shader_parameter_list, RID, List<PropertyInfo> *)
@@ -1099,7 +1100,7 @@ public:
 
 	FUNC2(canvas_item_set_material, RID, RID)
 
-	FUNC3(canvas_item_set_instance_shader_parameter, RID, const StringName &, const Variant &)
+	FUNC3DETACH(canvas_item_set_instance_shader_parameter, RID, const StringName &, const Variant &)
 	FUNC2RC(Variant, canvas_item_get_instance_shader_parameter, RID, const StringName &)
 	FUNC2RC(Variant, canvas_item_get_instance_shader_parameter_default_value, RID, const StringName &)
 	FUNC2SC(canvas_item_get_instance_shader_parameter_list, RID, List<PropertyInfo> *)
@@ -1176,11 +1177,11 @@ public:
 #define ServerName RendererMaterialStorage
 #define server_name RSG::material_storage
 
-	FUNC3(global_shader_parameter_add, const StringName &, RSE::GlobalShaderParameterType, const Variant &)
+	FUNC3DETACH(global_shader_parameter_add, const StringName &, RSE::GlobalShaderParameterType, const Variant &)
 	FUNC1(global_shader_parameter_remove, const StringName &)
 	FUNC0RC(Vector<StringName>, global_shader_parameter_get_list)
-	FUNC2(global_shader_parameter_set, const StringName &, const Variant &)
-	FUNC2(global_shader_parameter_set_override, const StringName &, const Variant &)
+	FUNC2DETACH(global_shader_parameter_set, const StringName &, const Variant &)
+	FUNC2DETACH(global_shader_parameter_set_override, const StringName &, const Variant &)
 	FUNC1RC(RSE::GlobalShaderParameterType, global_shader_parameter_get_type, const StringName &)
 	FUNC1RC(Variant, global_shader_parameter_get, const StringName &)
 

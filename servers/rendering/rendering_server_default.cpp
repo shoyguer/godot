@@ -90,6 +90,15 @@ Vector<Ref<Image>> RenderingServerDefault::_detach(const Vector<Ref<Image>> &p_i
 	return copies;
 }
 
+Variant RenderingServerDefault::_detach(const Variant &p_value) {
+	// Arrays, dictionaries and packed arrays are shared by Variant copies. A shallow duplicate is enough:
+	// shader parameters hold values, not nested containers.
+	if (p_value.is_array() || p_value.get_type() == Variant::DICTIONARY) {
+		return p_value.duplicate();
+	}
+	return p_value;
+}
+
 /* EVENT QUEUING */
 
 void RenderingServerDefault::request_frame_drawn_callback(const Callable &p_callable) {
