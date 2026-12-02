@@ -1306,6 +1306,8 @@ void TextureStorage::texture_proxy_initialize(RID p_texture, RID p_base) {
 	proxy_tex.is_render_target = false;
 	proxy_tex.is_proxy = true;
 	proxy_tex.proxies.clear();
+	// The canvas texture belongs to the base, which frees it. The proxy makes its own when drawn in 2D.
+	proxy_tex.canvas_texture = nullptr;
 
 	texture_owner.initialize_rid(p_texture, proxy_tex);
 
