@@ -14,11 +14,14 @@
 # tactics_check starts a bot match (capture map) and runs two extra BotTactics on each bot's pilot, one on
 # the GDScript pick job and one on the native one (HeroBotTactics), with the same orders, budget and rolls,
 # and compares their state after every step. Verdict TACTICS_CHECK.
+# hands_check starts the same kind of bot match and runs two extra BotHands on each bot's pilot, one in
+# GDScript and one on the native core (HeroBotHands), from the same pad, body, aim and rolls each step,
+# and compares their state, answers and presses. Verdict HANDS_CHECK.
 
 param(
 	[string[]]$Checks = @("step_mount_check", "walk_check", "aim_check", "legs_check", "lod_check",
 		"smoother_check", "trail_check", "swoosh_check", "pilot_check", "vitals_check", "skill_check",
-		"tactics_check"),
+		"tactics_check", "hands_check"),
 	[string]$Exe = "C:\Github\godot\bin\godot.windows.editor.x86_64.llvm.console.exe",
 	[string]$Copy = "$env:LOCALAPPDATA\hero_shooter_bench\copy",
 	[string]$OutDir = "$env:LOCALAPPDATA\hero_shooter_bench\checks",
