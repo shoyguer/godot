@@ -31,6 +31,7 @@
 #include "rendering_server_default.h"
 
 #include "core/object/callable_mp.h"
+#include "core/object/message_queue.h"
 #include "core/os/os.h"
 #include "core/profiling/profiling.h"
 #include "servers/display/display_server.h"
@@ -105,7 +106,35 @@ void RenderingServerDefault::request_frame_drawn_callback(const Callable &p_call
 	frame_drawn_callbacks.push_back(p_callable);
 }
 
+// While the render thread draws, its deferred calls (post draw steps, visibility notifier callbacks) must
+// go to the main thread's queue. The render thread can draw from inside a resource load task it picked up
+// while yielding (a RenderingServer call there flushes the pending commands), and a load task gives its
+// thread a queue of its own that it flushes on that thread: the post draw steps would then emit
+// frame_post_draw on the render thread, and a script resumed by it that waits for a threaded load would
+// block the render thread while the main thread waits for it in a sync.
+struct DeferredToMainQueue {
+	CallQueue *previous = nullptr;
+	bool active = false;
+
+	explicit DeferredToMainQueue(bool p_active) {
+		CallQueue *current = MessageQueue::get_singleton();
+		if (p_active && current != MessageQueue::get_main_singleton()) {
+			active = true;
+			previous = current;
+			MessageQueue::set_thread_singleton_override(nullptr);
+		}
+	}
+
+	~DeferredToMainQueue() {
+		if (active) {
+			MessageQueue::set_thread_singleton_override(previous);
+		}
+	}
+};
+
 void RenderingServerDefault::_draw(bool p_swap_buffers, double frame_step) {
+	DeferredToMainQueue deferred_to_main(create_thread);
+
 	GodotProfileZoneGroupedFirst(_profile_zone, "rasterizer->begin_frame");
 	RSG::rasterizer->begin_frame(frame_step);
 
