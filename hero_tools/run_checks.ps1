@@ -17,15 +17,24 @@
 # hands_check starts the same kind of bot match and runs two extra BotHands on each bot's pilot, one in
 # GDScript and one on the native core (HeroBotHands), from the same pad, body, aim and rolls each step,
 # and compares their state, answers and presses. Verdict HANDS_CHECK.
+# rewind_check starts a bot match (capture map) and records two more time and skill trails per body each
+# frame, one pair by the GDScript of TimeTrail/SkillTrail and one by HeroTimeTrail, and compares the rings
+# bit for bit. Verdict REWIND_CHECK.
+# drive_check starts a bot match (capture map) and runs each bot's BotPilot.drive() twice per frame, once in
+# GDScript and once on the native core (HeroBotDrive), each side with its own hands, legs, aim, tactics and
+# transit, from the same pilot variables, pad, body, squad hunt and rolls, and compares all of it. Verdict
+# DRIVE_CHECK.
 
 param(
 	[string[]]$Checks = @("step_mount_check", "walk_check", "aim_check", "legs_check", "lod_check",
 		"smoother_check", "trail_check", "swoosh_check", "pilot_check", "vitals_check", "skill_check",
-		"tactics_check", "hands_check"),
+		"tactics_check", "hands_check", "rewind_check", "drive_check"),
 	[string]$Exe = "C:\Github\godot\bin\godot.windows.editor.x86_64.llvm.console.exe",
 	[string]$Copy = "$env:LOCALAPPDATA\hero_shooter_bench\copy",
 	[string]$OutDir = "$env:LOCALAPPDATA\hero_shooter_bench\checks",
-	[int]$TimeoutSec = 900
+	[int]$TimeoutSec = 900,
+	# User args added after --test-run of the hero_core_check scenes, e.g. -ExtraArgs "--seed=5".
+	[string[]]$ExtraArgs = @()
 )
 
 [System.Diagnostics.Process]::GetCurrentProcess().PriorityClass = 'Idle'
@@ -37,6 +46,7 @@ foreach ($check in $Checks) {
 	$args = @("--headless")
 	if ($check -ne "occluder_check") { $args += @("--fixed-fps", "60") }
 	$args += @("--path", $Copy, $scene, "--", "--test-run")
+	$args += $ExtraArgs
 	if ($check -eq "body_check") {
 		$out = $OutDir -replace "\\", "/"
 		$args = @("--path", $Copy, "--audio-driver", "Dummy", "res://tools/perf_bench/bench.tscn", "--", "--test-run",
