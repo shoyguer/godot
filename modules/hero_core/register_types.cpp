@@ -45,6 +45,7 @@
 #include "hero_skill_loadout_core.h"
 #include "hero_step_mount.h"
 #include "hero_tick_smoother.h"
+#include "hero_time_trail.h"
 #include "hero_trail.h"
 #include "hero_vitals_core.h"
 
@@ -70,6 +71,7 @@ void initialize_hero_core_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(HeroSkillLoadoutCore);
 	GDREGISTER_CLASS(HeroStepMount);
 	GDREGISTER_CLASS(HeroTickSmoother);
+	GDREGISTER_CLASS(HeroTimeTrail);
 	GDREGISTER_CLASS(HeroTrailCore);
 	GDREGISTER_CLASS(HeroVitalsCore);
 }
