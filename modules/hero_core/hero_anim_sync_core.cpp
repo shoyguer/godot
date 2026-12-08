@@ -60,6 +60,8 @@ void HeroAnimSyncCore::setup(Object *p_character, const Dictionary &p_classes) {
 	hero_script = p_classes.get("Hero", Variant());
 	status_script = p_classes.get("StatusContainer", Variant());
 	match_finale = p_classes.get("MatchFinale", Variant());
+	part_animation = p_classes.get("part_animation", part_animation);
+	scale_floor = p_classes.get("scale_floor", scale_floor);
 	character_gd = hero_gdscript(character_script);
 	hero_gd = hero_gdscript(hero_script);
 	status_gd = hero_gdscript(status_script);
@@ -170,7 +172,8 @@ double HeroAnimSyncCore::_upright_move_speed(CharacterBody3D *p_character) {
 	return p_character->get(SNAME("upright_move_speed"));
 }
 
-// Character.speed_share(): current_move_speed over the natural run speed (body.move_speed * speed_scale).
+// Character.speed_share(): current_move_speed over the natural run speed (body.move_speed * speed_scale)
+// and over the chrono ANIMATION scale.
 double HeroAnimSyncCore::_speed_share(CharacterBody3D *p_character) {
 	if (!o_speed_share.is_base(p_character, character_gd)) {
 		return p_character->call(o_speed_share.get_method());
@@ -189,7 +192,16 @@ double HeroAnimSyncCore::_speed_share(CharacterBody3D *p_character) {
 	// current_move_speed is move_speed, which asks the body core when the body has one.
 	HeroBodyCore *core = Object::cast_to<HeroBodyCore>(f_body_core.read_object(p_character));
 	const double current = core ? core->move_speed() : (double)p_character->get(SNAME("current_move_speed"));
-	return current / natural;
+	// The time slow on the animation clock stays out: time_scale_of(ANIMATION), at least SCALE_FLOOR.
+	double anim = 1.0;
+	Object *chrono = f_chrono.read_object(p_character);
+	if (chrono) {
+		const PackedFloat32Array scales = f_chrono_scale.read(chrono);
+		if (part_animation < scales.size()) {
+			anim = (double)scales[part_animation];
+		}
+	}
+	return current / natural / MAX(anim, scale_floor);
 }
 
 // Character._has_multiplayer_peer(): is_inside_tree() and multiplayer and multiplayer.has_multiplayer_peer().
