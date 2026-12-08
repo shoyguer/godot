@@ -86,6 +86,9 @@ class HeroAnimSyncCore : public RefCounted {
 	double slide_hip_rate = 10.0;
 	double walk_step_share = 0.5;
 	Vector2 step_pace_range = Vector2(0.35, 1.6);
+	// ChronoController constants.
+	int64_t part_animation = 2;
+	double scale_floor = 0.05;
 
 	// Character.
 	HeroField f_anim{ "_anim" };
@@ -109,6 +112,8 @@ class HeroAnimSyncCore : public RefCounted {
 	HeroField f_speed_scale{ "speed_scale" };
 	HeroField f_status_container{ "status_container" };
 	HeroField f_body_core{ "_body_core" };
+	HeroField f_chrono{ "_chrono" };
+	HeroField f_chrono_scale{ "_scale" };
 	HeroField f_lying{ "_lying" };
 	HeroField f_ally_sort_left{ "_ally_sort_left" };
 	HeroField f_spawn_guarded{ "spawn_guarded" };
