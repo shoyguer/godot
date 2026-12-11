@@ -80,7 +80,7 @@ static bool _runs_exactly(const Object *p_object, const Ref<Script> &p_script) {
 		return false;
 	}
 	ScriptInstance *instance = p_object->get_script_instance();
-	return instance && instance->get_script() == p_script;
+	return instance && instance->get_script() == p_script.ptr();
 }
 
 // Vector2(a - b, c - d) of GDScript: the differences are doubles, the vector holds real_t.
@@ -629,11 +629,11 @@ bool HeroBotDrive::_clear_line(Run &r, const Vector3 &p_from, const Vector3 &p_t
 	Ref<World3D> world = r.body->get_world_3d();
 	PhysicsDirectSpaceState3D *space = world.is_valid() ? world->get_direct_space_state() : nullptr;
 	ERR_FAIL_NULL_V(space, true);
-	PhysicsDirectSpaceState3D::RayParameters params;
+	PhysicsServer3DTypes::RayParameters params;
 	params.from = p_from;
 	params.to = p_to;
 	params.collision_mask = k.world_mask;
-	PhysicsDirectSpaceState3D::RayResult result;
+	PhysicsServer3DTypes::RayResult result;
 	return !space->intersect_ray(params, result);
 }
 

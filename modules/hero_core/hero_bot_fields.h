@@ -191,7 +191,7 @@ public:
 		// A GDScript instance hands its script without a reference; get_script() would add and drop one.
 		const Script *script = instance->get_language() == GDScriptLanguage::get_singleton()
 				? static_cast<const Script *>(static_cast<const GDScriptInstance *>(instance)->get_gdscript())
-				: instance->get_script().ptr();
+				: instance->get_script();
 		const uint32_t now = GDScript::name_cache_epoch.get();
 		if (now != epoch) {
 			epoch = now;

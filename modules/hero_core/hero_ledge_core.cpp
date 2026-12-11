@@ -261,7 +261,7 @@ bool HeroLedgeCore::_ray(CharacterBody3D *p_character, const Vector3 &p_from, co
 		return false;
 	}
 
-	PhysicsDirectSpaceState3D::RayParameters params;
+	PhysicsServer3DTypes::RayParameters params;
 	params.from = p_from;
 	params.to = p_to;
 	params.collision_mask = p_character->get_collision_mask();
@@ -269,7 +269,7 @@ bool HeroLedgeCore::_ray(CharacterBody3D *p_character, const Vector3 &p_from, co
 	params.hit_back_faces = false;
 	params.exclude = excluded;
 
-	PhysicsDirectSpaceState3D::RayResult result;
+	PhysicsServer3DTypes::RayResult result;
 	if (!space->intersect_ray(params, result)) {
 		return false;
 	}

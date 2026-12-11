@@ -192,11 +192,11 @@ bool HeroBotLegs::_ray_hits(CharacterBody3D *p_body, const Vector3 &p_from, cons
 	Ref<World3D> world = p_body->get_world_3d();
 	PhysicsDirectSpaceState3D *space = world.is_valid() ? world->get_direct_space_state() : nullptr;
 	ERR_FAIL_NULL_V(space, false);
-	PhysicsDirectSpaceState3D::RayParameters params;
+	PhysicsServer3DTypes::RayParameters params;
 	params.from = p_from;
 	params.to = p_to;
 	params.collision_mask = WORLD_MASK;
-	PhysicsDirectSpaceState3D::RayResult ray_result;
+	PhysicsServer3DTypes::RayResult ray_result;
 	if (!space->intersect_ray(params, ray_result)) {
 		return false;
 	}

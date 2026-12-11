@@ -117,7 +117,7 @@ static_assert(HeroSkillCore::H_COUNT <= 64, "Hooks fit one 64 bit mask.");
 
 GDScriptFunction *HeroCall::find_function(const GDScript *p_script, const StringName &p_name) {
 	for (const GDScript *script = p_script; script; script = script->get_base().ptr()) {
-		if (!script->is_valid()) {
+		if (!script->is_script_valid()) {
 			continue;
 		}
 		GDScriptFunction *const *function = script->get_member_functions().getptr(p_name);

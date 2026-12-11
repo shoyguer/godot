@@ -73,7 +73,7 @@ static bool _runs_exactly(const Object *p_object, const Ref<Script> &p_script) {
 		return false;
 	}
 	ScriptInstance *instance = p_object->get_script_instance();
-	return instance && instance->get_script() == p_script;
+	return instance && instance->get_script() == p_script.ptr();
 }
 
 #pragma region Setup

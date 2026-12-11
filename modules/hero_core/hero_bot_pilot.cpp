@@ -315,11 +315,11 @@ bool HeroBotPilot::_clear_line(Tick &t, const Vector3 &p_from, const Vector3 &p_
 	}
 	PhysicsDirectSpaceState3D *space = t.space;
 	ERR_FAIL_NULL_V(space, true);
-	PhysicsDirectSpaceState3D::RayParameters params;
+	PhysicsServer3DTypes::RayParameters params;
 	params.from = p_from;
 	params.to = p_to;
 	params.collision_mask = WORLD_MASK;
-	PhysicsDirectSpaceState3D::RayResult result;
+	PhysicsServer3DTypes::RayResult result;
 	return !space->intersect_ray(params, result);
 }
 

@@ -949,11 +949,11 @@ bool HeroBotTactics::_in_enemy_smoke(Work &w, const Vector3 &p_point) {
 #pragma region Queries
 
 Vector3 HeroBotTactics::_ground(Work &w, const Vector3 &p_point) const {
-	PhysicsDirectSpaceState3D::RayParameters params;
+	PhysicsServer3DTypes::RayParameters params;
 	params.from = p_point + UP * (real_t)c.ground_rise;
 	params.to = p_point + DOWN * (real_t)c.ground_drop;
 	params.collision_mask = (uint32_t)c.world_mask;
-	PhysicsDirectSpaceState3D::RayResult hit;
+	PhysicsServer3DTypes::RayResult hit;
 	if (!w.space->intersect_ray(params, hit)) {
 		return VECTOR3_INF;
 	}
@@ -1096,11 +1096,11 @@ bool HeroBotTactics::_clear_line(Work &w, const Vector3 &p_from, const Vector3 &
 			}
 		}
 	}
-	PhysicsDirectSpaceState3D::RayParameters params;
+	PhysicsServer3DTypes::RayParameters params;
 	params.from = p_from;
 	params.to = p_to;
 	params.collision_mask = (uint32_t)pilot_world_mask;
-	PhysicsDirectSpaceState3D::RayResult hit;
+	PhysicsServer3DTypes::RayResult hit;
 	return !w.space->intersect_ray(params, hit);
 }
 

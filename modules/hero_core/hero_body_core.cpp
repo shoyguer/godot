@@ -228,11 +228,11 @@ double HeroBodyCore::_step_height(CharacterBody3D *p_character) {
 }
 
 // KinematicCollision3D.get_normal() and get_collider() of a slide collision: its first contact.
-static Vector3 _hit_normal(const PhysicsServer3D::MotionResult &p_hit) {
+static Vector3 _hit_normal(const PhysicsServer3DTypes::MotionResult &p_hit) {
 	return p_hit.collision_count > 0 ? p_hit.collisions[0].normal : Vector3();
 }
 
-static Object *_hit_collider(const PhysicsServer3D::MotionResult &p_hit) {
+static Object *_hit_collider(const PhysicsServer3DTypes::MotionResult &p_hit) {
 	if (p_hit.collision_count <= 0 || !p_hit.collisions[0].collider_id.is_valid()) {
 		return nullptr;
 	}
@@ -276,7 +276,7 @@ Object *HeroBodyCore::_character_underfoot(CharacterBody3D *p_character) {
 	double best_up = 0.7;
 	bool world_floor = false;
 	for (int i = 0; i < p_character->get_slide_collision_count(); i++) {
-		const PhysicsServer3D::MotionResult &hit = p_character->get_slide_collision(i);
+		const PhysicsServer3DTypes::MotionResult &hit = p_character->get_slide_collision(i);
 		const double up = _hit_normal(hit).y;
 		if (up <= 0.7) {
 			continue;
@@ -658,7 +658,7 @@ void HeroBodyCore::_clip_shove(CharacterBody3D *p_character, bool p_stepping) {
 	const double floor_max = p_character->get_floor_max_angle();
 	bool changed = false;
 	for (int index = 0; index < p_character->get_slide_collision_count(); index++) {
-		const PhysicsServer3D::MotionResult &hit = p_character->get_slide_collision(index);
+		const PhysicsServer3DTypes::MotionResult &hit = p_character->get_slide_collision(index);
 		const Node *node = Object::cast_to<Node>(_hit_collider(hit));
 		const bool soaks = node && node->has_meta(soaks_shove_meta);
 		const double angle = hit.collision_count > 0 ? (double)hit.collisions[0].get_angle(Vector3(0, 1, 0)) : 0.0;

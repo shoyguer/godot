@@ -103,14 +103,14 @@ bool HeroStepMount::_ray(CharacterBody3D *p_body, const Vector3 &p_from, const V
 	}
 
 	// PhysicsRayQueryParameters3D.create(from, to), with the body mask and no areas.
-	PhysicsDirectSpaceState3D::RayParameters params;
+	PhysicsServer3DTypes::RayParameters params;
 	params.from = p_from;
 	params.to = p_to;
 	params.collision_mask = p_body->get_collision_mask();
 	params.collide_with_areas = false;
 	params.exclude = excluded;
 
-	PhysicsDirectSpaceState3D::RayResult result;
+	PhysicsServer3DTypes::RayResult result;
 	if (!space->intersect_ray(params, result)) {
 		return false;
 	}

@@ -410,12 +410,12 @@ bool HeroBodyCore::_slide_hug_floor(CharacterBody3D *p_character, bool p_support
 	PhysicsDirectSpaceState3D *space = world->get_direct_space_state();
 	ERR_FAIL_NULL_V(space, false);
 	// PhysicsRayQueryParameters3D.create(top, bottom, collision_mask) with the body excluded.
-	PhysicsDirectSpaceState3D::RayParameters params;
+	PhysicsServer3DTypes::RayParameters params;
 	params.from = ahead + Vector3(0, 1, 0) * (real_t)0.2;
 	params.to = ahead + Vector3(0, -1, 0) * (real_t)slide.snap;
 	params.collision_mask = p_character->get_collision_mask();
 	params.exclude.insert(p_character->get_rid());
-	PhysicsDirectSpaceState3D::RayResult hit;
+	PhysicsServer3DTypes::RayResult hit;
 	if (!space->intersect_ray(params, hit)) {
 		return false;
 	}
@@ -441,7 +441,7 @@ bool HeroBodyCore::_slide_hug_floor(CharacterBody3D *p_character, bool p_support
 // HeroSlide._on_ice(): the body stands on a floor tagged ICE_META.
 bool HeroBodyCore::_slide_on_ice(CharacterBody3D *p_character) {
 	for (int index = 0; index < p_character->get_slide_collision_count(); index++) {
-		const PhysicsServer3D::MotionResult hit = p_character->get_slide_collision(index);
+		const PhysicsServer3DTypes::MotionResult hit = p_character->get_slide_collision(index);
 		if (hit.collision_count <= 0 || (double)hit.collisions[0].normal.y < 0.7) {
 			continue;
 		}

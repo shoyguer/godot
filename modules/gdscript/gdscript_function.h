@@ -453,6 +453,7 @@ private:
 		HashMap<String, NativeProfile> native_calls;
 		HashMap<String, NativeProfile> last_native_calls;
 	} profile;
+#endif
 
 	// Inline cache of the named lookups of this function: calls on objects, and named property reads
 	// and writes. Per global name, a few inline entries ("ways") and, for call sites seeing more
@@ -554,6 +555,7 @@ private:
 	bool _cached_get_self_native(int p_name_index, Object *p_owner, Variant *r_dst) const;
 	bool _cached_set_self_native(int p_name_index, Object *p_owner, const Variant *p_value, bool &r_valid) const;
 
+#ifdef DEBUG_ENABLED
 	String _get_call_error(const String &p_where, const Variant **p_argptrs, int p_argcount, const Variant &p_ret, const Callable::CallError &p_err) const;
 	String _get_callable_call_error(const String &p_where, const Callable &p_callable, const Variant **p_argptrs, int p_argcount, const Variant &p_ret, const Callable::CallError &p_err) const;
 #endif

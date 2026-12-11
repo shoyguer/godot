@@ -57,48 +57,41 @@ static _FORCE_INLINE_ GDScriptInstance *_name_cache_instance(Object *p_object) {
 	return static_cast<GDScriptInstance *>(script_instance);
 }
 
-// Getter MethodBind ClassDB::get_property() calls for p_property of p_class, or null when that
-// lookup ends anywhere else: no such property, a constant, method or signal of that name first,
-// an indexed property, a property with no getter, or a getter with no MethodBind. Extension
-// classes are left out, since Object::get() asks the extension before ClassDB.
+// Getter MethodBind Object::get_native() calls for p_property of p_class, or null when that
+// lookup ends anywhere else: no such member, a constant, method, enum or signal of that name, an
+// indexed property, or a property with no getter. Extension classes are left out, since
+// Object::get() asks the extension before the native members.
 static MethodBind *_name_cache_native_getter(const StringName &p_class, const StringName &p_property) {
-	ClassDB::ClassInfo *check = ClassDB::classes.getptr(p_class);
-	if (!check || check->gdextension) {
+	const ClassDB::ClassInfo *info = ClassDB::classes.getptr(p_class);
+	if (!info || info->gdextension || !info->gdtype) {
 		return nullptr;
 	}
-	while (check) {
-		const ClassDB::PropertySetGet *psg = check->property_setget.getptr(p_property);
-		if (psg) {
-			if (!psg->getter || psg->index >= 0) {
-				return nullptr;
-			}
-			return psg->_getptr;
-		}
-		if (check->gdtype->get_integer_constant_map(true).has(p_property) || check->method_map.has(p_property) || check->gdtype->get_signal_map(true).has(p_property)) {
-			return nullptr;
-		}
-		check = check->inherits_ptr;
+	const GDType::Member *member = info->gdtype->members().getptr(p_property);
+	if (!member || member->type != GDType::Member::Type::PROPERTY) {
+		return nullptr;
 	}
-	return nullptr;
+	const GDType::Member::Property &psg = member->payload.property;
+	if (!psg.getter || psg.index >= 0) {
+		return nullptr;
+	}
+	return const_cast<MethodBind *>(psg.getter);
 }
 
-// Setter MethodBind ClassDB::set_property() calls for p_property of p_class, or null (see above).
+// Setter MethodBind Object::set_native() calls for p_property of p_class, or null (see above).
 static MethodBind *_name_cache_native_setter(const StringName &p_class, const StringName &p_property) {
-	ClassDB::ClassInfo *check = ClassDB::classes.getptr(p_class);
-	if (!check || check->gdextension) {
+	const ClassDB::ClassInfo *info = ClassDB::classes.getptr(p_class);
+	if (!info || info->gdextension || !info->gdtype) {
 		return nullptr;
 	}
-	while (check) {
-		const ClassDB::PropertySetGet *psg = check->property_setget.getptr(p_property);
-		if (psg) {
-			if (!psg->setter || psg->index >= 0) {
-				return nullptr;
-			}
-			return psg->_setptr;
-		}
-		check = check->inherits_ptr;
+	const GDType::Member *member = info->gdtype->members().getptr(p_property);
+	if (!member || member->type != GDType::Member::Type::PROPERTY) {
+		return nullptr;
 	}
-	return nullptr;
+	const GDType::Member::Property &psg = member->payload.property;
+	if (!psg.setter || psg.index >= 0) {
+		return nullptr;
+	}
+	return const_cast<MethodBind *>(psg.setter);
 }
 
 // True when the class of p_object overrides Object::callp(), so a call on it with no script runs
@@ -169,7 +162,7 @@ void GDScriptFunction::_name_cache_resolve_call(GDScript *p_script, Object *p_ob
 		r_fill.function = function;
 		return;
 	}
-	MethodBind *method = ClassDB::get_method(p_object->get_class_name(), p_name);
+	MethodBind *method = const_cast<MethodBind *>(ClassDB::get_method(p_object->get_class_name(), p_name));
 	if (method) {
 		r_fill.kind = NAME_CACHE_CALL_NATIVE;
 		r_fill.method = method;
@@ -379,7 +372,7 @@ bool GDScriptFunction::_cached_call(int p_name_index, Variant *p_base, const Var
 		Variant ret = function->call(instance, p_args, p_argcount, r_err);
 		if (unlikely(r_err.error == Callable::CallError::CALL_ERROR_INVALID_METHOD)) {
 			// Object::callp() goes on to the native methods then.
-			MethodBind *method = ClassDB::get_method(obj->get_class_name(), _global_names_ptr[p_name_index]);
+			MethodBind *method = const_cast<MethodBind *>(ClassDB::get_method(obj->get_class_name(), _global_names_ptr[p_name_index]));
 			if (method) {
 				ret = method->call(obj, p_args, p_argcount, r_err);
 			} else {
@@ -434,10 +427,11 @@ bool GDScriptFunction::_cached_get_named(int p_name_index, const Variant *p_src,
 			*r_dst = (err.error == Callable::CallError::CALL_OK) ? ret : Variant();
 		} break;
 		default: {
-			// As ClassDB::get_property() does.
+			// As Object::get_native() does.
 			MethodBind *getter = cache->method;
 			Callable::CallError ce;
-			*r_dst = getter->call(obj, nullptr, 0, ce);
+			const Variant ret = getter->call(obj, nullptr, 0, ce);
+			*r_dst = (ce.error == Callable::CallError::CALL_OK) ? ret : Variant();
 		} break;
 	}
 	return true;
@@ -476,7 +470,7 @@ bool GDScriptFunction::_cached_set_named(int p_name_index, Variant *p_dst, const
 		if (!member->data_type.is_type(*p_value)) {
 			return false;
 		}
-		instance->members.write[member->index] = *p_value;
+		instance->members[member->index] = *p_value;
 		r_valid = true;
 	} else {
 		// As ClassDB::set_property() does.
@@ -499,10 +493,11 @@ bool GDScriptFunction::_cached_get_self_native(int p_name_index, Object *p_owner
 	if (!cache) {
 		return false;
 	}
-	// As ClassDB::get_property() does.
+	// As Object::get_native() does.
 	MethodBind *getter = cache->method;
 	Callable::CallError ce;
-	*r_dst = getter->call(p_owner, nullptr, 0, ce);
+	const Variant ret = getter->call(p_owner, nullptr, 0, ce);
+	*r_dst = (ce.error == Callable::CallError::CALL_OK) ? ret : Variant();
 	return true;
 }
 
