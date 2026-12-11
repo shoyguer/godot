@@ -290,6 +290,8 @@ class HeroBotDrive : public RefCounted {
 	HeroBotField pilot_lane_open{ "_lane_open" };
 	HeroBotField pilot_heal{ "_heal" };
 	HeroBotField pilot_heal_left{ "_heal_left" };
+	HeroBotField pilot_coin{ "_coin" };
+	HeroBotField pilot_coin_left{ "_coin_left" };
 	HeroBotField pilot_pack_hold{ "_pack_hold" };
 	HeroBotField pilot_gun_left{ "_gun_left" };
 	HeroBotField pilot_hunting{ "_hunting" };
@@ -322,6 +324,11 @@ class HeroBotDrive : public RefCounted {
 	HeroCall pilot_roam_point{ "roam_point" };
 	HeroCall pilot_sees{ "sees" };
 	HeroCall pilot_in_enemy_smoke{ "in_enemy_smoke" };
+	HeroCall pilot_tick_coin{ "_tick_coin" };
+	// TreasureCoin of an allied Aurin's Treasure Toss.
+	HeroCall coin_is_takeable{ "is_takeable" };
+	HeroCall coin_worth_detour{ "worth_detour" };
+	HeroCall coin_spot{ "spot" };
 	// BotHands and the running entry.
 	HeroBotField hands_core_field{ "_core" };
 	HeroBotField hands_phase{ "_phase" };
@@ -588,6 +595,9 @@ class HeroBotDrive : public RefCounted {
 	void _tick_gun(Run &r, double p_delta);
 	bool _wants_heal(Run &r);
 	void _go_heal(Run &r, double p_delta);
+	void _tick_coin(Run &r, double p_delta);
+	bool _wants_coin(Run &r);
+	void _go_coin(Run &r, double p_delta);
 	bool _regroups(Run &r);
 	bool _quiet_goal_held(Run &r);
 	void _hold_rally(Run &r, double p_delta);

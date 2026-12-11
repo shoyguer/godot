@@ -1043,6 +1043,7 @@ void HeroBotDrive::_run_intent(Run &r, double p_delta) {
 	pilot_think_left.write(r.pilot, pilot_think_left.real(r.pilot) - p_delta);
 	_hands_maybe_reload(r, _target_visible(r));
 	_tick_heal(r, p_delta);
+	_tick_coin(r, p_delta);
 	_tick_gun(r, p_delta);
 	if (_break_seal(r, p_delta)) {
 		return;
@@ -1107,7 +1108,12 @@ void HeroBotDrive::_fight(Run &r, double p_delta) {
 	const Vector3 threat = _threat_point(r);
 	_rethink(r, mode_fight, threat);
 	_tick_peek(r, p_delta);
-	const Vector3 stand = _stand_spot(r);
+	Vector3 stand = _stand_spot(r);
+	// A coin of an allied Aurin a step away is worth the step, fight or not.
+	Object *coin = pilot_coin.object(r.pilot);
+	if (coin && coin_worth_detour.call(coin, Variant(r.body), true).booleanize()) {
+		stand = coin_spot.call(coin);
+	}
 	pilot_travel_goal.write(r.pilot, stand);
 	_move(r, p_delta, stand, threat);
 	_work_hands(r, p_delta, threat);
@@ -1169,6 +1175,10 @@ void HeroBotDrive::_search(Run &r, double p_delta) {
 	pilot_hunting.write(r.pilot, false);
 	if (_wants_heal(r)) {
 		_go_heal(r, p_delta);
+		return;
+	}
+	if (_wants_coin(r)) {
+		_go_coin(r, p_delta);
 		return;
 	}
 	if (_regroups(r)) {
@@ -1675,6 +1685,47 @@ bool HeroBotDrive::_wants_heal(Run &r) {
 void HeroBotDrive::_go_heal(Run &r, double p_delta) {
 	const Dictionary heal = pilot_heal.read(r.pilot);
 	const Vector3 stand = heal[String("position")];
+	pilot_travel_goal.write(r.pilot, stand);
+	if (!_holds_still(r)) {
+		_legs_go_to(r, stand, p_delta, k.spot_reach * k.stand_reach_scale);
+	}
+	if (_hands_busy(r)) {
+		_hands_tick_cast(r, p_delta);
+		return;
+	}
+	_hands_fire(r, p_delta, false);
+	_hands_try_cast(r, uses_search, p_delta);
+	_look_around(r, p_delta, _threat_point(r));
+}
+
+// BotPilot._tick_coin(): the countdown natively, the coin search in the script.
+void HeroBotDrive::_tick_coin(Run &r, double p_delta) {
+	Object *coin = pilot_coin.object(r.pilot);
+	if (coin && !coin_is_takeable.call(coin).booleanize()) {
+		pilot_coin.write(r.pilot, Variant());
+	}
+	const double left = pilot_coin_left.real(r.pilot) - p_delta;
+	if (left > 0.0) {
+		pilot_coin_left.write(r.pilot, left);
+		return;
+	}
+	// The search: the script runs it whole. Its first check finds the coin as left above.
+	pilot_tick_coin.call(r.pilot, p_delta);
+}
+
+// BotPilot._wants_coin().
+bool HeroBotDrive::_wants_coin(Run &r) {
+	Object *coin = pilot_coin.object(r.pilot);
+	if (!coin || !coin_worth_detour.call(coin, Variant(r.body), false).booleanize() || goal_paused.boolean(r.goal)) {
+		return false;
+	}
+	return goal_spot.vector3(r.goal) == VECTOR3_INF || goal_urgency.real(r.goal) < k.goal_first;
+}
+
+// BotPilot._go_coin().
+void HeroBotDrive::_go_coin(Run &r, double p_delta) {
+	Object *coin = pilot_coin.object(r.pilot);
+	const Vector3 stand = coin ? Vector3(coin_spot.call(coin)) : VECTOR3_INF;
 	pilot_travel_goal.write(r.pilot, stand);
 	if (!_holds_still(r)) {
 		_legs_go_to(r, stand, p_delta, k.spot_reach * k.stand_reach_scale);
