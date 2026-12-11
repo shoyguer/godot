@@ -111,7 +111,11 @@ public:
 
 	PackedStringArray get_configuration_warnings() const override;
 
-private:
+	Trail3D();
+
+protected:
+	// Members and steps are protected so modules can extend the trail (see modules/hero_core).
+
 	// Ribbon
 	bool emitting = true;
 	float width = 0.3;
@@ -173,11 +177,13 @@ private:
 	void _ensure_frame_pre_draw_connection(bool p_is_one_shot);
 
 	//Ribbon
-	void _do_rebuild();
+	virtual void _do_rebuild();
 	real_t _calc_current_length() const;
 	void _ensure_material();
-	void _init_clear_mesh();
-	void _process_trail();
+	virtual void _init_clear_mesh();
+	virtual void _process_trail();
+	// Where new points come from. Returns false to use this node's own transform.
+	virtual bool _get_emission_override(Transform3D &r_xform) const { return false; }
 	void _encode_vertex(const Vector3 &p_vertex, int p_index, uint8_t *buffer);
 	uint32_t _encode_normal(const Vector3 &p_normal);
 	void _write_normal(const uint32_t p_normal, int p_index, uint8_t *buffer);
@@ -185,8 +191,6 @@ private:
 	void _encode_uv(const Vector2 &p_uv, int p_index, uint8_t *buffer);
 	void _encode_color(const Color &p_color, uint8_t *r_color);
 	void _write_color(uint8_t *p_color, int p_index, uint8_t *r_buffer);
-
-	Trail3D();
 };
 
 VARIANT_ENUM_CAST(Trail3D::LimitMode)

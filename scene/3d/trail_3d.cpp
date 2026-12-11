@@ -670,7 +670,10 @@ void Trail3D::_process_trail() {
 	}
 
 	Transform3D tf;
-	if (is_visible_in_tree()) {
+	const bool overridden = _get_emission_override(tf);
+	if (overridden) {
+		// Set by a subclass (a trail that follows another node).
+	} else if (is_visible_in_tree()) {
 		// TODO
 		// Think about culling rebuild calls for trails when they're offscreen
 		// And instead calculate a rough AABB during process trail, otherwise trail might get wrongly not updated.
@@ -696,7 +699,8 @@ void Trail3D::_process_trail() {
 	Vector3 fw = tf.basis.get_column(2).normalized();
 	real_t delta = get_process_delta_time();
 	_time += delta;
-	real_t head_velocity = (get_global_position() - _previous_position).length() / MAX(delta, CMP_EPSILON);
+	const Vector3 head_position = overridden ? pos : get_global_position();
+	real_t head_velocity = (head_position - _previous_position).length() / MAX(delta, CMP_EPSILON);
 
 	if (points.size() < 2) {
 		while (points.size() < 2) {
@@ -879,7 +883,7 @@ void Trail3D::_process_trail() {
 			}
 		}
 	}
-	_previous_position = get_global_transform().get_origin();
+	_previous_position = head_position;
 	_transform_changed = false;
 	rebuild();
 }
