@@ -20,13 +20,14 @@ $ErrorActionPreference = "Stop"
 $llvm = "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Tools\Llvm\x64\bin"
 $env:PATH = "$llvm;$env:PATH"
 Set-Location $PSScriptRoot
+. (Join-Path $PSScriptRoot "hero_tools\deps_args.ps1")
 # powershell -File passes "a,b" as one string, so split it here.
 $Targets = $Targets | ForEach-Object { $_ -split "," } | Where-Object { $_ }
 
 foreach ($target in $Targets) {
 	$start = Get-Date
-	python -m SCons -j $Jobs platform=windows arch=x86_64 target=$target `
-		production=yes use_llvm=yes lto=thin d3d12=yes `
+	& $Python -m SCons -j $Jobs platform=windows arch=x86_64 target=$target `
+		production=yes use_llvm=yes lto=thin d3d12=yes @DepsArgs `
 		debug_symbols=yes debug_paths_relative=yes `
 		progress=no warnings=no
 	if ($LASTEXITCODE -ne 0) { throw "scons failed for $target" }

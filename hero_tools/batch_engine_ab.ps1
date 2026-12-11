@@ -21,9 +21,10 @@ param(
 )
 
 $bench = "C:\Github\hero_shooter\tools\perf_bench"
+. (Join-Path $PSScriptRoot "deps_args.ps1")
 $offExe = $OffExe
 foreach ($exe in @($offExe, $OwnExe)) { if (-not (Test-Path $exe)) { Write-Output "missing export: $exe"; exit 1 } }
-$results = (& python -c "import sys; sys.path.insert(0, r'$bench'); import common; print(common.RESULTS)").Trim()
+$results = (& $Python -c "import sys; sys.path.insert(0, r'$bench'); import common; print(common.RESULTS)").Trim()
 New-Item -ItemType Directory -Force $results | Out-Null
 $log = Join-Path $results "batch_$Tag.log"
 function Log($m) { $line = "{0} {1}" -f (Get-Date -Format "HH:mm:ss"), $m; Add-Content $log $line; Write-Output $line }
@@ -48,7 +49,7 @@ $game = @("--mode=watch", "--map=tdm", "--team=6", "--seconds=75", "--settle=25"
 function Run($label, $exe, $affinity, $extra) {
 	if (Test-Path (Join-Path $results "$label.json")) { Log "$label already done"; return }
 	$more = @($extra -split " " | Where-Object { $_ })
-	$line = (& python (Join-Path $bench "run_bench.py") --label $label --exe $exe --exported --affinity $affinity --timeout 2400 --stall 900 -- @game @more |
+	$line = (& $Python (Join-Path $bench "run_bench.py") --label $label --exe $exe --exported --affinity $affinity --timeout 2400 --stall 900 -- @game @more |
 		Select-String -Pattern "^BENCH live|FAIL|SCRIPT ERROR|Parse Error|^SYS " | Select-Object -First 3 |
 		ForEach-Object { $_.Line.Substring(0, [Math]::Min(300, $_.Line.Length)) }) -join " || "
 	Log $line
@@ -60,5 +61,5 @@ for ($i = 1; $i -le $Runs; $i++) {
 	Run "${Tag}_${OwnLabel}_e_$i" $OwnExe "0xF00" $OwnArgs
 }
 Log "BATCH $Tag DONE"
-& python (Join-Path $bench "compare.py") "${Tag}_${OffLabel}_p" "${Tag}_${OwnLabel}_p"
-& python (Join-Path $bench "compare.py") "${Tag}_${OffLabel}_e" "${Tag}_${OwnLabel}_e"
+& $Python (Join-Path $bench "compare.py") "${Tag}_${OffLabel}_p" "${Tag}_${OwnLabel}_p"
+& $Python (Join-Path $bench "compare.py") "${Tag}_${OffLabel}_e" "${Tag}_${OwnLabel}_e"

@@ -24,11 +24,14 @@ def main():
 	parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 	parser.add_argument("--name", required=True)
 	parser.add_argument("--template", default=DEFAULT_TEMPLATE)
+	parser.add_argument("--copy", default=COPY, help="bench copy to export (copy48 for the 4.8 engine)")
+	parser.add_argument("--editor", default=GODOT, help="editor that imported the copy")
 	args = parser.parse_args()
+	copy = args.copy
 
-	presets = os.path.join(COPY, "export_presets.cfg")
+	presets = os.path.join(copy, "export_presets.cfg")
 	if not os.path.isfile(presets):
-		sys.exit("No bench copy at %s (run sync_copy.py first)" % COPY)
+		sys.exit("No bench copy at %s (run sync_copy.py first)" % copy)
 	tpl_dir = os.path.join(BENCH, "tpl_" + args.name)
 	out_dir = os.path.join(BENCH, "export_" + args.name)
 	os.makedirs(tpl_dir, exist_ok=True)
@@ -54,7 +57,7 @@ def main():
 		env = dict(os.environ, PCK_SPLIT="0")
 		log = os.path.join(BENCH, "export_%s.log" % args.name)
 		with open(log, "w") as handle:
-			code = subprocess.run([GODOT, "--headless", "--path", COPY, "--export-release", "Windows Desktop",
+			code = subprocess.run([args.editor, "--headless", "--path", copy, "--export-release", "Windows Desktop",
 				os.path.join(out_dir, "hsbench.exe")], stdout=handle, stderr=subprocess.STDOUT, env=env).returncode
 	finally:
 		open(presets, "wb").write(original)

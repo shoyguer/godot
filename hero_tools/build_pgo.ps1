@@ -21,6 +21,7 @@ $ErrorActionPreference = "Stop"
 $llvm = "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Tools\Llvm\x64"
 $env:PATH = "$llvm\bin;$env:PATH"
 Set-Location (Split-Path $PSScriptRoot -Parent)
+. (Join-Path $PSScriptRoot "deps_args.ps1")
 
 if ($Stage -eq "gen") {
 	$suffix = "pgogen"
@@ -47,8 +48,8 @@ if ($Stage -eq "gen") {
 }
 
 $start = Get-Date
-python -m SCons -j $Jobs platform=windows arch=x86_64 target=$Target `
-	production=yes use_llvm=yes lto=thin d3d12=yes `
+& $Python -m SCons -j $Jobs platform=windows arch=x86_64 target=$Target `
+	production=yes use_llvm=yes lto=thin d3d12=yes @DepsArgs `
 	debug_symbols=yes debug_paths_relative=yes `
 	progress=no warnings=no extra_suffix=$suffix "ccflags=$cc" "linkflags=$link"
 $code = $LASTEXITCODE

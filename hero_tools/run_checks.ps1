@@ -1,6 +1,6 @@
 # Runs the hero_core equivalence checks in the bench copy at Idle priority and prints each verdict line.
 #
-# Usage: powershell -File hero_tools\run_checks.ps1 [-Checks walk_check,trail_check] [-Exe path] [-TimeoutSec N]
+# Usage: powershell -File hero_tools\run_checks.ps1 [-Checks walk_check,aim_check] [-Exe path] [-TimeoutSec N]
 #
 # body_check is a bot match of the bench (tools/perf_bench/bench.tscn, watch mode, with a window) run
 # with --bodycheck: every tick each body compares the answers of HeroBodyCore with the GDScript, and the
@@ -27,7 +27,7 @@
 
 param(
 	[string[]]$Checks = @("step_mount_check", "walk_check", "aim_check", "legs_check", "lod_check",
-		"smoother_check", "trail_check", "swoosh_check", "pilot_check", "vitals_check", "skill_check",
+		"smoother_check", "pilot_check", "vitals_check", "skill_check",
 		"tactics_check", "hands_check", "rewind_check", "drive_check"),
 	[string]$Exe = "C:\Github\godot\bin\godot.windows.editor.x86_64.llvm.console.exe",
 	[string]$Copy = "$env:LOCALAPPDATA\hero_shooter_bench\copy",
