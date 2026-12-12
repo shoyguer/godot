@@ -11,11 +11,11 @@ repo="$1"; accesskit="$2"; jobs="$3"; shift 3
 llvm=15
 src="$HOME/godot_hero"
 
-if ! command -v "clang-$llvm" wayland-scanner pkg-config scons > /dev/null; then
+if ! command -v "clang-$llvm" wayland-scanner pkg-config scons > /dev/null || ! python3 -c "import zstandard" 2> /dev/null; then
 	export DEBIAN_FRONTEND=noninteractive
 	apt-get update -qq
 	apt-get install -y -qq "clang-$llvm" "lld-$llvm" "llvm-$llvm" g++ git pkg-config libwayland-bin python3-pip > /dev/null
-	pip3 install -q scons
+	pip3 install -q scons zstandard
 fi
 export PATH="/usr/lib/llvm-$llvm/bin:$PATH"
 
