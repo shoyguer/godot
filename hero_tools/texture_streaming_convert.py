@@ -6,12 +6,17 @@ converted. Godot 4.8 streams a StreamedTexture2D up from a coarse mip only when 
 3D material that uses UV and holds the texture as a uniform is drawn: the forward
 renderers compute the needed mip from the screen-space derivatives of uv_interp
 (see TEXTURE_STREAMING in scene_forward_clustered.glsl and material_feedback in
-material_storage.cpp). Any other use (2D/UI, decals, sprites, particles, sky,
-triplanar or UV2 lookups, shaders sampling with other coordinates, unknown script
+material_storage.cpp). Triplanar StandardMaterial3D and ORMMaterial3D count too, since
+the engine writes STREAMING_LOD for them (scene/resources/material.cpp), and so does
+any shader that writes STREAMING_LOD itself. Any other use (2D/UI, decals, sprites,
+particles, sky, UV2 lookups, shaders sampling with other coordinates, unknown script
 use) would keep the texture blurry, so those textures are left untouched.
 
 Usage:
-    py texture_streaming_convert.py --project DIR [--report FILE] [--apply]
+    py texture_streaming_convert.py --project DIR [--report FILE] [--apply] [--checked RES_PATH ...]
+
+--checked names textures whose GDScript uses a person read and found safe: the script
+only puts them on 3D materials that sample with UV. Every other reason still counts.
 
 Without --apply nothing in DIR is written. With --apply only the .import files of
 SAFE textures are rewritten; the editor reimports them on the next scan.
@@ -151,7 +156,6 @@ REASON_TEXT = collections.OrderedDict([
 	("animation", "keyed in an Animation"),
 	("script_resource", "held by a scripted resource (unknown use)"),
 	("other_resource", "held by another resource type"),
-	("triplanar", "material uses triplanar mapping"),
 	("uv2_slot", "material slot sampled with UV2"),
 	("billboard_material", "billboard material"),
 	("material_non_slot", "material property that is not a UV texture slot"),
@@ -1014,6 +1018,8 @@ class ShaderResolver:
 		info.shader_type = m.group(1) if m else ""
 		defines_uv = any(re.search(r"\bUV\b", line) for line in full.split("\n") if line.strip().startswith("#define"))
 		funcs = shader_function_ranges(full)
+		# A shader that writes STREAMING_LOD tells the engine the detail it needs, whatever UV it samples with.
+		writes_lod = any(f == "fragment" and re.search(r"\bSTREAMING_LOD\s*=", full[s:e]) for s, e, f in funcs)
 		decl_re = re.compile(
 			r"\b(?:global\s+|instance\s+)?uniform\s+(?:(?:highp|mediump|lowp)\s+)?(\w+)\s+(\w+)\s*(\[[^\]]*\])?\s*(?::\s*([^;=]*))?(?:=[^;]*)?;")
 		for dm in decl_re.finditer(full):
@@ -1032,6 +1038,12 @@ class ShaderResolver:
 			if defines_uv or any(re.search(r"\b%s\b" % re.escape(name), line) for line in full.split("\n") if line.strip().startswith("#define")):
 				info.uniforms[name] = (False, "shader_sampling", "#define touches UV or the sampler")
 				continue
+			if writes_lod:
+				in_vertex = any(f == "vertex" and re.search(r"\b%s\b" % re.escape(name), full[s:e]) for s, e, f in funcs)
+				info.uniforms[name] = (
+					(False, "shader_sampling", "sampled in vertex()") if in_vertex
+					else (True, "shader_streaming_lod", "the shader writes STREAMING_LOD"))
+				continue
 			bad = None
 			uses = 0
 			for um in re.finditer(r"\b%s\b" % re.escape(name), full):
@@ -1045,7 +1057,10 @@ class ShaderResolver:
 						break
 				before = full[max(0, um.start() - 64):um.start()]
 				after = full[um.end():um.end() + 64]
-				ok_call = re.search(r"\btexture\s*\(\s*$", before) and re.match(r"\s*,\s*UV\s*\)", after)
+				# A positive bias only asks for less detail than the feedback loads.
+				ok_call = re.search(r"\btexture\s*\(\s*$", before) and re.match(r"\s*,\s*UV\s*(?:,\s*\d+(?:\.\d*)?\s*)?\)", after)
+				# Reading the size samples nothing.
+				ok_call = ok_call or re.search(r"\btextureSize\s*\(\s*$", before)
 				if fn != "fragment" or not ok_call:
 					line_start = full.rfind("\n", 0, um.start()) + 1
 					line_end = full.find("\n", um.end())
@@ -1299,8 +1314,7 @@ class Project:
 				uv2 = True
 			if uv2:
 				return False, "uv2_slot", prop_name
-			if flag("uv1_triplanar") is True:
-				return False, "triplanar", "uv1_triplanar"
+			# Triplanar materials write STREAMING_LOD from the triplanar position.
 			return True, "material_slot", "%s.%s" % (rtype, prop_name)
 		if rtype == "ShaderMaterial":
 			if not prop_name.startswith(("shader_parameter/", "shader_param/")):
@@ -1941,7 +1955,7 @@ def build_streamed_import(t):
 # Main.
 
 
-def analyze(root):
+def analyze(root, checked=()):
 	project = Project(root)
 	project.walk()
 	project.load_imports()
@@ -1962,6 +1976,8 @@ def analyze(root):
 		reasons = []
 		if t.param_issues:
 			reasons.append("import_params")
+		if t.res in checked:
+			t.uses = [(True, "checked_by_hand") + tuple(u[2:]) if u[1] == "gdscript_reference" else u for u in t.uses]
 		unsafe = [u for u in t.uses if u[0] is False]
 		safe = [u for u in t.uses if u[0] is True]
 		for u in unsafe:
@@ -2107,6 +2123,8 @@ def main():
 	ap.add_argument("--project", required=True, help="folder with project.godot")
 	ap.add_argument("--report", help="write a readable report to this file")
 	ap.add_argument("--apply", action="store_true", help="rewrite the .import files of SAFE textures")
+	ap.add_argument("--checked", nargs="*", default=[], metavar="RES_PATH",
+		help="textures whose GDScript uses were checked by hand and are safe")
 	args = ap.parse_args()
 	try:
 		sys.stdout.reconfigure(errors="replace")
@@ -2118,7 +2136,7 @@ def main():
 		return 2
 	if _zstd is None:
 		print("warning: zstd is not available (Python < 3.14); compressed binary resources will be treated as unparsed", file=sys.stderr)
-	project = analyze(root)
+	project = analyze(root, set(args.checked))
 	changed = apply_conversion(project) if args.apply else 0
 	if args.report:
 		write_report(project, args.report, args.apply)

@@ -337,16 +337,38 @@ uint8_t StreamedTexture2D::_get_initial_streaming_mip(uint32_t p_streaming_min, 
 #endif
 }
 
+// The Compatibility renderer loads one mip level and keeps it: the project setting, within the bounds of
+// the texture, and never under COMPATIBILITY_MIN_SIZE on the longer side so small textures stay readable.
+uint8_t StreamedTexture2D::_get_compatibility_mip(const StreamedTextureFileHeader &p_header) const {
+#ifndef MODULE_TEXTURE_STREAMING_ENABLED
+	return 0;
+#else
+	constexpr uint32_t COMPATIBILITY_MIN_SIZE = 256;
+
+	uint32_t mip = uint32_t(CLAMP(int(GLOBAL_GET("rendering/textures/streaming/compatibility_lod")), 0, MAX_LOD_LEVEL));
+	if (p_header.streaming_max > 0) {
+		mip = MIN(mip, p_header.streaming_max - 1);
+	}
+	mip = MIN(mip, p_header.num_mipmaps);
+
+	const uint32_t longer_side = MAX(p_header.width, p_header.height);
+	while (mip > 0 && (longer_side >> mip) < COMPATIBILITY_MIN_SIZE) {
+		mip--;
+	}
+	return uint8_t(mip);
+#endif
+}
+
 Error StreamedTexture2D::_load_internal(const String &p_path, bool p_load_settings) {
 	ERR_FAIL_COND_V(p_path.is_empty(), ERR_FILE_BAD_PATH);
 	alpha_cache.unref();
 
-	if (p_load_settings && use_streaming) {
+	if (p_load_settings && (use_streaming || use_compatibility_lod)) {
 		StreamedTextureFileHeader header;
 		Ref<FileAccess> header_file;
 		Error header_err = _parse_header(p_path, header, header_file);
 		ERR_FAIL_COND_V(header_err != OK, header_err);
-		_current_mip.store(_get_initial_streaming_mip(header.streaming_min, header.streaming_max));
+		_current_mip.store(use_streaming ? _get_initial_streaming_mip(header.streaming_min, header.streaming_max) : _get_compatibility_mip(header));
 	}
 
 	StreamedTexture2DLoadData load_data;
@@ -581,7 +603,8 @@ StreamedTexture2D::StreamedTexture2D() {
 #ifdef MODULE_TEXTURE_STREAMING_ENABLED
 	const bool streaming_enabled = GLOBAL_GET("rendering/textures/streaming/enabled");
 	const String rendering_method = OS::get_singleton()->get_current_rendering_method();
-	use_streaming = streaming_enabled && rendering_method != "gl_compatibility";
+	use_compatibility_lod = rendering_method == "gl_compatibility";
+	use_streaming = streaming_enabled && !use_compatibility_lod;
 	if (!use_streaming) {
 		_current_mip.store(0); // force full resolution (mip 0)
 	} else {

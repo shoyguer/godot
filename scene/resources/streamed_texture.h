@@ -79,6 +79,7 @@ class StreamedTexture2D : public Texture2D {
 	static Error _load_data(const String &p_path, const uint8_t p_mip_level, struct StreamedTexture2DLoadData &p_load_data);
 	static Error _save_data(const String &p_path, const Ref<Image> &p_image, uint32_t p_flags, uint32_t p_streaming_min, uint32_t p_streaming_max);
 	uint8_t _get_initial_streaming_mip(uint32_t p_streaming_min, uint32_t p_streaming_max) const;
+	uint8_t _get_compatibility_mip(const StreamedTextureFileHeader &p_header) const;
 
 	Ref<Image> _load_image(const String &p_path, uint8_t p_mip_level) const {
 		StreamedTexture2DLoadData load_data;
@@ -101,6 +102,7 @@ class StreamedTexture2D : public Texture2D {
 	void texture_reload(uint8_t p_mip_level);
 	std::atomic<uint8_t> _current_mip = 0; // Atomic for thread-safe access from I/O thread
 	bool use_streaming = false;
+	bool use_compatibility_lod = false; // Compatibility renderer: one fixed mip level, see _get_compatibility_mip().
 
 	RID streaming_state;
 

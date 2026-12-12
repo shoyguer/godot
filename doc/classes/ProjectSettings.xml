@@ -3540,6 +3540,9 @@
 		<member name="rendering/textures/lossless_compression/force_png" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], the texture importer will import lossless textures using the PNG format. Otherwise, it will default to using WebP.
 		</member>
+		<member name="rendering/textures/streaming/compatibility_lod" type="int" setter="" getter="" default="0">
+			The LOD (mipmap level) that [StreamedTexture2D]s load with the Compatibility renderer, which doesn't support texture streaming. Each texture loads this level once and keeps it, so higher values use less VRAM. Textures are never reduced below 256 pixels on their longer side by this setting. Valid values are [code]0[/code] (full resolution) to [code]13[/code] (lowest resolution).
+		</member>
 		<member name="rendering/textures/streaming/enabled" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], enables texture streaming. This system dynamically loads and unloads texture mipmaps based on visibility, reducing VRAM usage. Useful for projects with many large textures.
 		</member>

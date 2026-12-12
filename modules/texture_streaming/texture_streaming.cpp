@@ -241,6 +241,9 @@ void TextureStreaming::register_project_settings() {
 	// Inactivity decay: time per mip level of decay in milliseconds.
 	// The first decay happens after one rate period. Set to 0 to disable decay.
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/textures/streaming/inactivity_decay_rate_ms", PROPERTY_HINT_RANGE, "0,60000,100,or_greater"), 5000);
+
+	// The Compatibility renderer can't stream. It loads this mip level of every streamed texture once, and keeps it.
+	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/textures/streaming/compatibility_lod", PROPERTY_HINT_RANGE, "0,13,1"), 0);
 }
 
 TextureStreaming::TextureStreaming() {
@@ -289,7 +292,8 @@ void TextureStreaming::_start_streaming() {
 
 	const String rendering_method = OS::get_singleton()->get_current_rendering_method();
 	if (rendering_method == "gl_compatibility") {
-		WARN_PRINT("Texture streaming is not supported with the Compatibility renderer.");
+		// Not a warning: a project that streams textures still runs here, with every texture loaded in full.
+		print_verbose("Texture streaming is off: the Compatibility renderer doesn't support it.");
 		return;
 	}
 
