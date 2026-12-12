@@ -8,12 +8,17 @@
 # priority, so the owner can keep using the PC.
 #
 # Usage: powershell -File hero_tools\build_pgo.ps1 -Stage gen|use [-Profile path] [-Target template_release] [-Jobs N]
+#            [-KeyFrom <project>\.godot\export_credentials.cfg]
+#
+# -KeyFrom builds the template with the PCK encryption key saved in the export presets of a project. The key
+# only goes to the environment of this process (SCRIPT_AES256_ENCRYPTION_KEY); it is never printed.
 
 param(
 	[ValidateSet("gen", "use")][string]$Stage = "gen",
 	[string]$Profile = "$env:LOCALAPPDATA\hero_shooter_bench\pgo\hero.profdata",
 	[string]$Target = "template_release",
-	[int]$Jobs = 11
+	[int]$Jobs = 11,
+	[string]$KeyFrom = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -45,6 +50,14 @@ if ($Stage -eq "gen") {
 		Set-Content -Path $stamp -Value $profileTime -Encoding ascii
 		"new profile: dropped the old pgo objects"
 	}
+}
+
+if ($KeyFrom) {
+	$keys = @(Select-String -Path $KeyFrom -Pattern '^script_encryption_key="([0-9a-fA-F]{64})"' |
+		ForEach-Object { $_.Matches[0].Groups[1].Value.ToLower() } | Select-Object -Unique)
+	if ($keys.Count -ne 1) { throw "expected one valid encryption key shared by the presets, found $($keys.Count)" }
+	$env:SCRIPT_AES256_ENCRYPTION_KEY = $keys[0]
+	"building with the encryption key of the export presets"
 }
 
 $start = Get-Date
