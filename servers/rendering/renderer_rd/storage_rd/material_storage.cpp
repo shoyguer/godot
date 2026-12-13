@@ -2493,9 +2493,11 @@ void MaterialStorage::material_initialize(RID p_rid) {
 	material->self = p_rid;
 }
 
+extern HashMap<uint64_t, String> probe_freed;
 void MaterialStorage::material_free(RID p_rid) {
 	Material *material = material_owner.get_or_null(p_rid);
 	ERR_FAIL_NULL(material);
+	probe_freed[p_rid.get_id()] = vformat("%s frame %d prio %d", material->shader ? (material->shader->path_hint.is_empty() ? material->shader->code.left(400).replace("\n", " ") : material->shader->path_hint) : String("no shader"), Engine::get_singleton()->get_frames_drawn(), material->priority);
 
 	// Need to clear texture arrays to prevent spin locking of their RID's.
 	// This happens when the app is being closed.
@@ -2626,8 +2628,15 @@ void MaterialStorage::material_set_render_priority(RID p_material, int priority)
 	material->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_MATERIAL);
 }
 
+extern int probe_null_materials;
+extern String probe_null_text;
+extern HashMap<uint64_t, String> probe_freed;
 bool MaterialStorage::material_is_animated(RID p_material) {
 	Material *material = material_owner.get_or_null(p_material);
+	if (!material) {
+		probe_null_materials++;
+		probe_null_text += vformat(" anim:%x freed[%s]", p_material.get_id(), probe_freed.has(p_material.get_id()) ? probe_freed[p_material.get_id()] : String("never"));
+	}
 	ERR_FAIL_NULL_V(material, false);
 	if (material->shader && material->shader->data) {
 		if (material->shader->data->is_animated()) {
@@ -2639,8 +2648,15 @@ bool MaterialStorage::material_is_animated(RID p_material) {
 	return false; //by default nothing is animated
 }
 
+HashMap<uint64_t, String> probe_freed;
+extern int probe_null_materials;
+extern String probe_null_text;
 bool MaterialStorage::material_casts_shadows(RID p_material) {
 	Material *material = material_owner.get_or_null(p_material);
+	if (!material) {
+		probe_null_materials++;
+		probe_null_text += vformat(" casts:%x freed[%s]", p_material.get_id(), probe_freed.has(p_material.get_id()) ? probe_freed[p_material.get_id()] : String("never"));
+	}
 	ERR_FAIL_NULL_V(material, true);
 	if (material->shader && material->shader->data) {
 		if (material->shader->data->casts_shadows()) {

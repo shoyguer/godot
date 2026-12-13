@@ -31,6 +31,10 @@
 #include "renderer_scene_cull.h"
 
 #include "core/config/engine.h"
+#include "core/object/script_language.h"
+#include "scene/main/node.h"
+
+#include "core/config/engine.h"
 #include "core/config/project_settings.h"
 #include "core/math/geometry_3d.h"
 #include "core/object/callable_mp.h"
@@ -4178,6 +4182,8 @@ void RendererSceneCull::render_particle_colliders() {
 	}
 }
 
+int probe_null_materials = 0;
+String probe_null_text;
 void RendererSceneCull::_update_dirty_instance(Instance *p_instance) const {
 	if (p_instance->update_aabb) {
 		_update_instance_aabb(p_instance);
@@ -4341,6 +4347,22 @@ void RendererSceneCull::_update_dirty_instance(Instance *p_instance) const {
 				can_cast_shadows = can_cast_shadows && RSG::material_storage->material_casts_shadows(p_instance->material_overlay);
 				is_animated = is_animated || RSG::material_storage->material_is_animated(p_instance->material_overlay);
 				p_instance->instance_uniforms.materials_append(p_instance->material_overlay);
+			}
+
+			if (probe_null_materials) {
+				Object *probe = ObjectDB::get_instance(p_instance->object_id);
+				Node *probe_node = Object::cast_to<Node>(probe);
+				String who = probe ? probe->get_class() : String("no object");
+				if (probe_node) {
+					who += " " + String(probe_node->get_name()) + " in_tree=" + itos(probe_node->is_inside_tree());
+					for (Node *up = probe_node; up; up = up->get_parent()) {
+						Ref<Script> probe_script = up->get_script();
+						who += " < " + String(up->get_name()) + (probe_script.is_valid() ? "(" + probe_script->get_path().get_file() + ")" : String());
+					}
+				}
+				print_line(vformat("NULLMAT frame %d base_type %d visible %d override %x overlay %x | %s |%s", Engine::get_singleton()->get_frames_drawn(), (int)p_instance->base_type, p_instance->visible, p_instance->material_override.get_id(), p_instance->material_overlay.get_id(), who, probe_null_text));
+				probe_null_materials = 0;
+				probe_null_text = String();
 			}
 
 			if (can_cast_shadows != geom->can_cast_shadows) {
