@@ -20,9 +20,15 @@ uint float2half(uint f) {
 	}
 }
 
-uint half2float(uint h) {
+// Builds the magnitude with integer math and applies the sign with a float multiply, so the last
+// instruction is float math. The legacy NVIDIA driver of GeForce 8, 9 and 200 cards (gp4 profiles)
+// folds a clamp() of the result into that last instruction, and rejects a saturate on an integer OR:
+// the whole program fails to link, and the driver may crash on the way.
+float half2float(uint h) {
 	uint h_e = h & uint(0x7c00);
-	return ((h & uint(0x8000)) << uint(16)) | uint((h_e >> uint(10)) != uint(0)) * (((h_e + uint(0x1c000)) << uint(13)) | ((h & uint(0x03ff)) << uint(13)));
+	uint magnitude = uint(h_e != uint(0)) * (((h_e + uint(0x1c000)) << uint(13)) | ((h & uint(0x03ff)) << uint(13)));
+	float sign_scale = 1.0 - float((h >> uint(14)) & uint(2));
+	return uintBitsToFloat(magnitude) * sign_scale;
 }
 
 uint godot_packHalf2x16(vec2 v) {
@@ -30,8 +36,7 @@ uint godot_packHalf2x16(vec2 v) {
 }
 
 vec2 godot_unpackHalf2x16(uint v) {
-	return vec2(uintBitsToFloat(half2float(v & uint(0xffff))),
-			uintBitsToFloat(half2float(v >> uint(16))));
+	return vec2(half2float(v & uint(0xffff)), half2float(v >> uint(16)));
 }
 
 uint godot_packUnorm2x16(vec2 v) {

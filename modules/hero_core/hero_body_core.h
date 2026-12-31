@@ -66,8 +66,9 @@ class HeroBodyCore : public RefCounted {
 	// Constants of HeroSlide (components/move_component/hero_slide.gd), read from its script in setup().
 	struct SlideConstants {
 		StringName ice_meta = "slide_ice";
-		double min_start = 0.6;
-		double friction = 6.0;
+		double min_start = 0.9;
+		double restart_delay = 1.0;
+		double friction = 5.0;
 		double brake = 8.0;
 		double turn = 1.2;
 		double slope_gain = 1.0;
@@ -82,6 +83,11 @@ class HeroBodyCore : public RefCounted {
 		double floor_up = 0.7;
 		double momentum_margin = 0.5;
 		double step_drop_min = 0.03;
+		double leap_boost = 4.0;
+		double leap_min_speed = 0.75;
+		double leap_lift_scale = 0.85;
+		double leap_keep = 0.5;
+		double leap_reset = 1.0;
 	};
 
 	ObjectID character_id;
@@ -194,6 +200,9 @@ class HeroBodyCore : public RefCounted {
 	HeroField f_sl_speed{ "_speed" };
 	HeroField f_sl_heading{ "_heading" };
 	HeroField f_sl_last_spot{ "_last_spot" };
+	HeroField f_sl_rest_left{ "_rest_left" };
+	HeroField f_sl_leap_share{ "_leap_share" };
+	HeroField f_sl_floor_time{ "_floor_time" };
 	HeroField f_style_natural{ "natural" };
 	HeroField f_style_slopes{ "slides_on_slopes" };
 	HeroField f_style_slope_start{ "slope_start" };
@@ -278,7 +287,9 @@ class HeroBodyCore : public RefCounted {
 	Variant _slide_style(CharacterBody3D *p_character);
 	bool _slide_update(CharacterBody3D *p_character, Object *p_slide, int p_wanted);
 	bool _slide_step(CharacterBody3D *p_character, Object *p_slide, Object *p_style, bool p_supported, int p_wanted);
+	void _slide_tick_timers(CharacterBody3D *p_character, Object *p_slide, bool p_supported);
 	void _slide_stop(CharacterBody3D *p_character, Object *p_slide);
+	void _slide_leap(CharacterBody3D *p_character);
 	void _slide_drive(CharacterBody3D *p_character, Object *p_slide, double p_delta, const Vector2 &p_raw_input);
 	bool _slide_starts(CharacterBody3D *p_character, Object *p_slide, Object *p_style, int p_wanted);
 	bool _slide_keeps(CharacterBody3D *p_character, Object *p_slide, Object *p_style, int p_wanted);

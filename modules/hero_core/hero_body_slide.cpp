@@ -90,6 +90,7 @@ void HeroBodyCore::_read_slide_constants(const Ref<Script> &p_slide_script) {
 		slide.ice_meta = *ice;
 	}
 	take("MIN_START", slide.min_start);
+	take("RESTART_DELAY", slide.restart_delay);
 	take("FRICTION", slide.friction);
 	take("BRAKE", slide.brake);
 	take("TURN", slide.turn);
@@ -105,6 +106,11 @@ void HeroBodyCore::_read_slide_constants(const Ref<Script> &p_slide_script) {
 	take("FLOOR_UP", slide.floor_up);
 	take("MOMENTUM_MARGIN", slide.momentum_margin);
 	take("STEP_DROP_MIN", slide.step_drop_min);
+	take("LEAP_BOOST", slide.leap_boost);
+	take("LEAP_MIN_SPEED", slide.leap_min_speed);
+	take("LEAP_LIFT_SCALE", slide.leap_lift_scale);
+	take("LEAP_KEEP", slide.leap_keep);
+	take("LEAP_RESET", slide.leap_reset);
 }
 
 // Character._slide_driver(): the HeroSlide of the body, made by the script on first use.
@@ -140,6 +146,7 @@ bool HeroBodyCore::_slide_update(CharacterBody3D *p_character, Object *p_slide, 
 	Object *style = style_value.get_validated_object();
 	const bool supported = _supported(p_character);
 	_put(p_slide, f_sl_supported, supported);
+	_slide_tick_timers(p_character, p_slide, supported);
 	// A natural glide ignores the crouch key.
 	int wanted = p_wanted;
 	if (style && (bool)f_style_natural.read(style)) {
@@ -212,6 +219,19 @@ bool HeroBodyCore::_slide_step(CharacterBody3D *p_character, Object *p_slide, Ob
 	return true;
 }
 
+// HeroSlide._tick_timers(supported): the wait for the next slide, and the slide jump boost coming back
+// after a while on the floor.
+void HeroBodyCore::_slide_tick_timers(CharacterBody3D *p_character, Object *p_slide, bool p_supported) {
+	const double delta = p_character->get_physics_process_delta_time();
+	_put(p_slide, f_sl_rest_left, VU::maxf((double)f_sl_rest_left.read(p_slide) - delta, 0.0));
+	// The floor time stops at the reset, so the value holds still once the boost is whole.
+	const double floor_time = p_supported ? VU::minf((double)f_sl_floor_time.read(p_slide) + delta, slide.leap_reset) : 0.0;
+	_put(p_slide, f_sl_floor_time, floor_time);
+	if (floor_time >= slide.leap_reset) {
+		_put(p_slide, f_sl_leap_share, 1.0);
+	}
+}
+
 // HeroSlide.stop().
 void HeroBodyCore::_slide_stop(CharacterBody3D *p_character, Object *p_slide) {
 	if (!(bool)f_sl_active.read(p_slide)) {
@@ -219,9 +239,38 @@ void HeroBodyCore::_slide_stop(CharacterBody3D *p_character, Object *p_slide) {
 	}
 
 	p_slide->set(f_sl_active.get_name(), false);
+	_put(p_slide, f_sl_rest_left, slide.restart_delay);
 	if ((double)p_character->get_velocity().y <= slide.rise_speed) {
 		p_character->set_floor_snap_length(ground_snap_length);
 	}
+}
+
+// Character.slide_leap(): HeroSlide.leap() of the body's slide, if it has one. The jump leaving a fast
+// slide leaps long and low, less on each slide jump in a row. Runs right after the jump set the rise.
+void HeroBodyCore::_slide_leap(CharacterBody3D *p_character) {
+	Object *slide_object = f_slide.read_object(p_character);
+	if (!slide_object || !(bool)f_sl_active.read(slide_object)) {
+		return;
+	}
+
+	const Vector3 velocity = p_character->get_velocity();
+	Vector3 flat(velocity.x, 0.0, velocity.z);
+	const double speed = flat.length();
+	if (speed < VU::maxf(slide.leap_min_speed * _upright_move_speed(p_character), 0.01)) {
+		return;
+	}
+
+	const double share = f_sl_leap_share.read(slide_object);
+	const double boosted = VU::minf(speed + slide.leap_boost * share, momentum_max);
+	flat *= (real_t)(boosted / speed);
+	Vector3 after = velocity;
+	after.x = flat.x;
+	after.z = flat.z;
+	after.y = (real_t)((double)velocity.y * slide.leap_lift_scale);
+	p_character->set_velocity(after);
+	_put(slide_object, f_sl_leap_share, share * slide.leap_keep);
+	// The tick after the jump may still read as on the floor, so the floor time starts over here.
+	_put(slide_object, f_sl_floor_time, 0.0);
 }
 
 // HeroSlide.drive(delta, raw_input): friction, slope gain or loss, and a slow turn toward the keys.
@@ -310,8 +359,15 @@ bool HeroBodyCore::_slide_starts(CharacterBody3D *p_character, Object *p_slide, 
 		return false;
 	}
 
-	// A slide starts on the crouch press. A crouch walk stays a crouch walk.
-	if (!(bool)f_sl_fresh.read(p_slide) || (int)f_move_stance.read(p_character) == stance_crouch) {
+	// A slide starts on the crouch press, or on a landing with the crouch held. A crouch walk stays
+	// a crouch walk.
+	const bool landing = (bool)f_sl_supported.read(p_slide) && !(bool)f_sl_was_supported.read(p_slide);
+	if (!(bool)f_sl_fresh.read(p_slide) || ((int)f_move_stance.read(p_character) == stance_crouch && !landing)) {
+		return false;
+	}
+
+	// Right after a slide only a landing slides again.
+	if ((double)f_sl_rest_left.read(p_slide) > 0.0 && !landing) {
 		return false;
 	}
 

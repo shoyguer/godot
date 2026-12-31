@@ -186,7 +186,7 @@ bool HeroBodyCore::_wants_jump(CharacterBody3D *p_character) {
 	return move_component->call(SNAME("wants_jump"));
 }
 
-// HeroState._jump(): spends the press (HeroMotion.consume_jump) and leaves the floor.
+// HeroState._jump(): spends the press (HeroMotion.consume_jump), carries a slide on, and leaves the floor.
 void HeroBodyCore::_jump(CharacterBody3D *p_character) {
 	Object *motion = _motion(p_character);
 	ERR_FAIL_NULL(motion);
@@ -195,6 +195,8 @@ void HeroBodyCore::_jump(CharacterBody3D *p_character) {
 	Vector3 velocity = p_character->get_velocity();
 	velocity.y = (real_t)_jump_velocity(p_character);
 	p_character->set_velocity(velocity);
+	// Character.slide_leap(): a jump out of a fast slide leaps long and low.
+	_slide_leap(p_character);
 	p_character->set_floor_snap_length(0.0);
 	_set_airborne(p_character, true);
 }
@@ -336,7 +338,8 @@ void HeroBodyCore::_update_stance(CharacterBody3D *p_character) {
 
 	int goal = stance_stand;
 	Object *hero = f_body.read_object(p_character);
-	if (hero && (bool)hero->call(SNAME("can_crouch")) && p_character->is_on_floor()) {
+	// In the air only the crouch holds, so a jump with the crouch held stays crouched.
+	if (hero && (bool)hero->call(SNAME("can_crouch")) && (p_character->is_on_floor() || wanted == stance_crouch)) {
 		goal = wanted;
 	}
 
